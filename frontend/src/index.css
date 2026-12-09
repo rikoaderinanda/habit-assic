@@ -1,0 +1,223 @@
+@import "tailwindcss";
+
+/*
+ * Habit Assic — design tokens.
+ * Calm, neutral surfaces with a single soft-green accent. Light + dark, chosen by the system or by
+ * the user (html[data-theme]). Text tokens keep ≥ 4.5:1 contrast on their surfaces (WCAG AA).
+ */
+
+:root {
+  color-scheme: light;
+  --bg: oklch(0.985 0.004 160);
+  --surface: oklch(1 0 0);
+  --surface-2: oklch(0.968 0.006 160);
+  --border: oklch(0.922 0.008 160);
+  --border-strong: oklch(0.86 0.01 160);
+  --text: oklch(0.22 0.018 165);
+  --text-muted: oklch(0.5 0.016 165);
+  --primary: oklch(0.52 0.105 160);
+  --primary-hover: oklch(0.47 0.1 160);
+  --primary-fg: oklch(0.99 0.005 160);
+  --primary-soft: oklch(0.955 0.03 160);
+  --primary-soft-fg: oklch(0.38 0.08 162);
+  --warning: oklch(0.72 0.13 70);
+  --warning-soft: oklch(0.96 0.04 80);
+  --warning-fg: oklch(0.45 0.1 60);
+  --danger: oklch(0.55 0.2 25);
+  --danger-soft: oklch(0.96 0.025 25);
+  --ring: oklch(0.7 0.1 160);
+  /* Status palette: jamaah/hadir = green, sendiri = amber, belum isi = neutral (absence, not a category). */
+  --jamaah: oklch(0.58 0.11 160);
+  --sendiri: oklch(0.74 0.13 70);
+  --missed: oklch(0.86 0.01 160);
+}
+
+/* Dark tokens: explicit choice, and the system preference unless the user picked light. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: oklch(0.165 0.008 165);
+  --surface: oklch(0.2 0.01 165);
+  --surface-2: oklch(0.24 0.011 165);
+  --border: oklch(0.29 0.012 165);
+  --border-strong: oklch(0.36 0.014 165);
+  --text: oklch(0.95 0.006 160);
+  --text-muted: oklch(0.72 0.014 165);
+  --primary: oklch(0.72 0.12 160);
+  --primary-hover: oklch(0.78 0.12 160);
+  --primary-fg: oklch(0.17 0.02 165);
+  --primary-soft: oklch(0.29 0.045 160);
+  --primary-soft-fg: oklch(0.86 0.08 160);
+  --warning: oklch(0.78 0.13 75);
+  --warning-soft: oklch(0.3 0.05 75);
+  --warning-fg: oklch(0.87 0.1 80);
+  --danger: oklch(0.7 0.17 25);
+  --danger-soft: oklch(0.3 0.06 25);
+  --ring: oklch(0.6 0.1 160);
+  --jamaah: oklch(0.68 0.12 160);
+  --sendiri: oklch(0.78 0.13 75);
+  --missed: oklch(0.36 0.012 165);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: oklch(0.165 0.008 165);
+    --surface: oklch(0.2 0.01 165);
+    --surface-2: oklch(0.24 0.011 165);
+    --border: oklch(0.29 0.012 165);
+    --border-strong: oklch(0.36 0.014 165);
+    --text: oklch(0.95 0.006 160);
+    --text-muted: oklch(0.72 0.014 165);
+    --primary: oklch(0.72 0.12 160);
+    --primary-hover: oklch(0.78 0.12 160);
+    --primary-fg: oklch(0.17 0.02 165);
+    --primary-soft: oklch(0.29 0.045 160);
+    --primary-soft-fg: oklch(0.86 0.08 160);
+    --warning: oklch(0.78 0.13 75);
+    --warning-soft: oklch(0.3 0.05 75);
+    --warning-fg: oklch(0.87 0.1 80);
+    --danger: oklch(0.7 0.17 25);
+    --danger-soft: oklch(0.3 0.06 25);
+    --ring: oklch(0.6 0.1 160);
+    --jamaah: oklch(0.68 0.12 160);
+    --sendiri: oklch(0.78 0.13 75);
+    --missed: oklch(0.36 0.012 165);
+  }
+}
+
+@theme inline {
+  --font-sans:
+    "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-fg: var(--primary-fg);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-soft-fg: var(--primary-soft-fg);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-fg: var(--warning-fg);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-ring: var(--ring);
+  --color-jamaah: var(--jamaah);
+  --color-sendiri: var(--sendiri);
+  --color-missed: var(--missed);
+  --radius-card: 1.125rem;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html {
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+    text-size-adjust: 100%;
+  }
+  body {
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  dialog::backdrop {
+    background: oklch(0.15 0.01 165 / 0.45);
+    backdrop-filter: blur(2px);
+  }
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+}
+
+@layer components {
+  /* Flat card: 1px border, no heavy shadow. */
+  .card {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: var(--radius-card);
+  }
+  .field-input {
+    width: 100%;
+    min-width: 0;
+    height: 2.75rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    padding-inline: 0.875rem;
+    font-size: 1rem;
+    transition:
+      border-color 120ms,
+      box-shadow 120ms;
+  }
+  .field-input:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 20%, transparent);
+  }
+  .field-input[aria-invalid="true"] {
+    border-color: var(--danger);
+  }
+  .field-input:disabled {
+    opacity: 0.6;
+  }
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.animate-toast-in {
+  animation: toast-in 180ms ease-out;
+}
+.animate-fade-up {
+  animation: fade-up 220ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}

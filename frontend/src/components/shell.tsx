@@ -1,0 +1,390 @@
+import {
+  BarChart3,
+  ClipboardCheck,
+  FolderKanban,
+  History,
+  House,
+  LayoutDashboard,
+  LogOut,
+  Monitor,
+  Moon,
+  ShieldCheck,
+  Sun,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router";
+
+import { ApiError, api } from "@/lib/api";
+import { cn, displayName } from "@/lib/labels";
+import { queryClient, useMe } from "@/lib/queries";
+import { useTheme, type ThemeChoice } from "@/lib/theme";
+import type { User } from "@/lib/types";
+
+import { toast } from "./toast";
+import { Avatar, Skeleton } from "./ui";
+
+type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean };
+
+const MEMBER_NAV: NavItem[] = [
+  { to: "/dashboard", label: "Beranda", icon: House, end: true },
+  { to: "/dashboard/report", label: "Lapor", icon: ClipboardCheck },
+  { to: "/dashboard/stats", label: "Statistik", icon: BarChart3 },
+  { to: "/dashboard/history", label: "Riwayat", icon: History },
+];
+
+const ADMIN_NAV: NavItem[] = [
+  { to: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { to: "/admin/members", label: "Anggota", icon: Users },
+  { to: "/admin/programs", label: "Program", icon: FolderKanban },
+];
+
+export function BrandMark({ className }: { className?: string }) {
+  return (
+    <Link
+      to="/dashboard"
+      className={cn("flex items-center gap-2.5 font-semibold tracking-tight", className)}
+    >
+      <img src="/icon.svg" alt="" className="size-8 rounded-[10px]" />
+      Habit Assic
+    </Link>
+  );
+}
+
+// ─── Guard ─────────────────────────────────────────────────────────────────
+
+/** Every page behind login: verifies the session (and active account) with the API. */
+export function ProtectedLayout() {
+  const me = useMe();
+  const location = useLocation();
+
+  if (me.isPending) return <ShellSkeleton />;
+  if (me.isError) {
+    const err = me.error;
+    if (err instanceof ApiError && err.isAuth) {
+      const params = new URLSearchParams({ returnUrl: location.pathname + location.search });
+      if (err.code === "SESSION_INVALID") params.set("error", "SessionInvalid");
+      return <Navigate to={`/login?${params}`} replace />;
+    }
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="font-semibold">Tidak dapat terhubung ke server</p>
+        <p className="text-sm text-muted">
+          {err instanceof ApiError ? err.message : "Silakan coba lagi."}
+        </p>
+        <button className="text-sm font-medium text-primary underline" onClick={() => me.refetch()}>
+          Coba lagi
+        </button>
+      </div>
+    );
+  }
+  return <AppShell user={me.data.user} />;
+}
+
+export function AdminGuard() {
+  const me = useMe();
+  if (me.data?.user.role !== "ADMIN") return <Navigate to="/dashboard" replace />;
+  return <Outlet />;
+}
+
+// ─── Shell ─────────────────────────────────────────────────────────────────
+
+function AppShell({ user }: { user: User }) {
+  const isAdmin = user.role === "ADMIN";
+  const location = useLocation();
+  const inAdmin = location.pathname.startsWith("/admin");
+
+  useEffect(() => window.scrollTo({ top: 0 }), [location.pathname]);
+
+  return (
+    <div className="min-h-dvh md:grid md:grid-cols-[15rem_1fr]">
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-lg bg-primary px-3 py-2 text-primary-fg focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+      >
+        Lewati ke konten
+      </a>
+
+      {/* Desktop sidebar */}
+      <aside className="sticky top-0 hidden h-dvh flex-col border-r bg-surface px-3 py-5 md:flex">
+        <BrandMark className="px-2" />
+        <nav aria-label="Navigasi utama" className="mt-8 flex flex-1 flex-col gap-6">
+          <NavGroup items={MEMBER_NAV} />
+          {isAdmin && <NavGroup title="Admin" items={ADMIN_NAV} />}
+        </nav>
+        <UserMenu user={user} placement="up" />
+      </aside>
+
+      <div className="min-w-0">
+        {/* Mobile top bar */}
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-bg/85 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-md md:hidden">
+          <BrandMark />
+          <UserMenu user={user} placement="down" compact />
+        </header>
+
+        <main
+          id="main"
+          className="mx-auto w-full max-w-5xl px-4 pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-8 md:pb-12"
+        >
+          {inAdmin && <AdminTabs />}
+          <Outlet />
+        </main>
+      </div>
+
+      <BottomNav isAdmin={isAdmin} />
+    </div>
+  );
+}
+
+function NavGroup({ title, items }: { title?: string; items: NavItem[] }) {
+  return (
+    <div>
+      {title && (
+        <p className="mb-2 px-3 text-[11px] font-semibold tracking-wider text-muted uppercase">
+          {title}
+        </p>
+      )}
+      <ul className="grid gap-0.5">
+        {items.map(({ to, label, icon: Icon, end }) => (
+          <li key={to}>
+            <NavLink
+              to={to}
+              end={end}
+              className={({ isActive }) =>
+                cn(
+                  "flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors",
+                  isActive
+                    ? "bg-primary-soft text-primary-soft-fg"
+                    : "text-muted hover:bg-surface-2 hover:text-text",
+                )
+              }
+            >
+              <Icon className="size-[18px]" aria-hidden />
+              {label}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function BottomNav({ isAdmin }: { isAdmin: boolean }) {
+  const items: NavItem[] = isAdmin
+    ? [...MEMBER_NAV, { to: "/admin", label: "Admin", icon: ShieldCheck }]
+    : MEMBER_NAV;
+  return (
+    <nav
+      aria-label="Navigasi utama"
+      className="fixed inset-x-0 bottom-0 z-30 border-t bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+    >
+      <ul className="mx-auto flex max-w-lg">
+        {items.map(({ to, label, icon: Icon, end }) => (
+          <li key={to} className="flex-1">
+            <NavLink
+              to={to}
+              end={end}
+              className={({ isActive }) =>
+                cn(
+                  "group flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium",
+                  isActive ? "text-primary" : "text-muted",
+                )
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <span
+                    className={cn(
+                      "flex h-7 w-12 items-center justify-center rounded-full transition-colors",
+                      isActive ? "bg-primary-soft" : "group-hover:bg-surface-2",
+                    )}
+                  >
+                    <Icon className="size-5" aria-hidden />
+                  </span>
+                  {label}
+                </>
+              )}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+function AdminTabs() {
+  return (
+    <nav
+      aria-label="Menu admin"
+      className="-mx-4 mb-6 scrollbar-none overflow-x-auto px-4 md:hidden"
+    >
+      <ul className="flex gap-1 border-b">
+        {ADMIN_NAV.map(({ to, label }) => (
+          <li key={to}>
+            <NavLink
+              to={to}
+              className={({ isActive }) =>
+                cn(
+                  "-mb-px flex h-10 items-center border-b-2 px-3 text-sm font-medium whitespace-nowrap",
+                  isActive ? "border-primary text-text" : "border-transparent text-muted",
+                )
+              }
+            >
+              {label}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+const THEMES: Array<{ value: ThemeChoice; label: string; icon: LucideIcon }> = [
+  { value: "system", label: "Sistem", icon: Monitor },
+  { value: "light", label: "Terang", icon: Sun },
+  { value: "dark", label: "Gelap", icon: Moon },
+];
+
+function UserMenu({
+  user,
+  placement,
+  compact,
+}: {
+  user: User;
+  placement: "up" | "down";
+  compact?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const { theme, setTheme } = useTheme();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) =>
+      !ref.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const signOut = async () => {
+    setSigningOut(true);
+    try {
+      await api.post("/api/auth/logout");
+      queryClient.clear();
+      navigate("/login", { replace: true });
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : "Gagal keluar. Coba lagi.");
+      setSigningOut(false);
+    }
+  };
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label={`Menu akun ${displayName(user)}`}
+        onClick={() => setOpen((v) => !v)}
+        className={cn(
+          "flex items-center gap-3 rounded-xl text-left transition-colors hover:bg-surface-2",
+          compact ? "p-1" : "w-full p-2",
+        )}
+      >
+        <Avatar
+          name={user.name}
+          email={user.email}
+          image={user.image}
+          className={compact ? "size-8 text-xs" : "size-9 text-xs"}
+        />
+        {!compact && (
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium">{displayName(user)}</span>
+            <span className="block truncate text-xs text-muted">
+              {user.role === "ADMIN" ? "Admin" : "Anggota"}
+            </span>
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          className={cn(
+            "animate-fade-up absolute z-40 w-64 rounded-2xl border bg-surface p-2 shadow-xl",
+            placement === "up" ? "bottom-full left-0 mb-2" : "top-full right-0 mt-2",
+          )}
+        >
+          <div className="px-2 py-1.5">
+            <p className="truncate text-sm font-medium">{displayName(user)}</p>
+            <p className="truncate text-xs text-muted">{user.email}</p>
+          </div>
+          <div className="my-2 border-t" />
+          <p className="px-2 pb-1.5 text-xs font-medium text-muted">Tema</p>
+          <div
+            className="grid grid-cols-3 gap-1 rounded-xl bg-surface-2 p-1"
+            role="radiogroup"
+            aria-label="Tema"
+          >
+            {THEMES.map(({ value, label, icon: Icon }) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={theme === value}
+                onClick={() => setTheme(value)}
+                className={cn(
+                  "flex h-14 flex-col items-center justify-center gap-1 rounded-lg text-xs font-medium transition-colors",
+                  theme === value ? "bg-surface text-text shadow-xs" : "text-muted hover:text-text",
+                )}
+              >
+                <Icon className="size-4" aria-hidden />
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="my-2 border-t" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={signOut}
+            disabled={signingOut}
+            className="flex h-10 w-full items-center gap-2.5 rounded-xl px-2 text-sm font-medium text-danger hover:bg-danger-soft disabled:opacity-50"
+          >
+            <LogOut className="size-4" aria-hidden />
+            {signingOut ? "Keluar…" : "Keluar"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ShellSkeleton() {
+  return (
+    <div className="mx-auto max-w-5xl space-y-4 p-6" aria-busy="true" aria-label="Memuat">
+      <Skeleton className="h-8 w-40" />
+      <Skeleton className="h-32" />
+      <Skeleton className="h-48" />
+    </div>
+  );
+}
+
+export function PageSkeleton({ blocks = 3 }: { blocks?: number }) {
+  return (
+    <div className="space-y-4" aria-busy="true" aria-label="Memuat">
+      <Skeleton className="h-8 w-48" />
+      {Array.from({ length: blocks }, (_, i) => (
+        <Skeleton key={i} className={i === 0 ? "h-28" : "h-48"} />
+      ))}
+    </div>
+  );
+}

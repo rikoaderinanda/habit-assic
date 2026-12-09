@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HabitAssic.Api/HabitAssic.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HabitAssic.Tests/HabitAssic.Tests.csproj" />
+  </Folder>
+</Solution>

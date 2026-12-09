@@ -1,56 +1,70 @@
 # Habit Assic
 
-Aplikasi web mobile-first untuk monitoring program **Shalat Subuh Berjamaah** anggota asrama.
-Dirancang sebagai *program management system* agar program lain (Tahajud, Puasa, Tilawah, dll.) bisa ditambahkan tanpa mengubah skema.
+Aplikasi web mobile-first untuk monitoring program ibadah anggota asrama (**Subuh Berjamaah**, **Tadarus Qur'an**, …).
+Dirancang sebagai *program management system* agar program lain (Tahajud, Puasa, Kajian, dll.) bisa ditambahkan tanpa mengubah skema.
 
-**Stack:** Next.js 15 (App Router) · TypeScript · Tailwind CSS 4 · shadcn/ui · Recharts · React Hook Form + Zod · Prisma 6 · PostgreSQL (Supabase) · Auth.js v5 (Google OAuth) · Vercel
+**Stack:** React 19 + Vite · React Router · TanStack Query · Tailwind CSS 4 · ASP.NET Core (.NET 10) Minimal API ·
+EF Core 10 + Npgsql · PostgreSQL (Supabase) · Google OAuth (cookie) · Docker
 
-Arsitektur, ERD, dan aturan bisnis: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Pengujian: [docs/TESTING.md](docs/TESTING.md) · Deploy: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Arsitektur, ERD, dan aturan bisnis: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Pengujian: [docs/TESTING.md](docs/TESTING.md) ·
+Deploy: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) · Riwayat migrasi dari Next.js: [docs/REFACTOR_PLAN.md](docs/REFACTOR_PLAN.md).
 
-## Menjalankan secara lokal
+## Struktur
 
-Prasyarat: Node.js ≥ 20.9 (disarankan 24), npm.
-
-```bash
-npm install            # juga menjalankan `prisma generate`
-cp .env.example .env   # isi nilainya (lihat komentar di file)
-npm run dev            # http://localhost:3000
+```text
+asramamonitoring/
+├─ backend/            # ASP.NET Core .NET 10 — API + menyajikan SPA (HabitAssic.slnx)
+│  ├─ src/HabitAssic.Api/
+│  └─ tests/HabitAssic.Tests/
+├─ frontend/           # React + Vite SPA (build → backend/src/HabitAssic.Api/wwwroot)
+├─ database/           # skema PostgreSQL: schema.prisma + migrations/ (SQL) + seed.sql
+├─ docs/
+├─ Dockerfile          # 1 image: API + SPA statis
+└─ package.json        # skrip orkestrasi (dev, verify, migrasi DB)
 ```
 
-## Scripts
+## Menjalankan (development)
+
+Prasyarat: **.NET SDK 10**, **Node.js 24**, dan `.env` di root (salin dari [.env.example](.env.example)).
+
+```bash
+npm install            # Prisma CLI (alat migrasi) + aktifkan pre-push hook
+npm run setup          # npm install frontend + dotnet restore backend
+npm run db:deploy      # terapkan migrasi ke DATABASE_URL (sekali / setiap ada migrasi baru)
+npm run db:seed        # data master program (idempoten)
+
+npm run dev:api        # backend  → http://localhost:5080 (membaca .env root saat Development)
+npm run dev:web        # frontend → http://localhost:3000 (proxy /api → :5080)
+```
+
+Buka `http://localhost:3000`. Port 3000 dipertahankan agar redirect URI Google yang sudah terdaftar
+(`http://localhost:3000/api/auth/callback/google`) tetap berlaku.
+
+## Scripts (root)
 
 | Script | Fungsi |
 |---|---|
-| `npm run dev` | Dev server (Turbopack) |
-| `npm run build` | `prisma generate` + production build |
-| `npm run start` | Menjalankan hasil build |
-| `npm run lint` / `npm run typecheck` | ESLint / TypeScript |
-| `npm run format` | Prettier |
-| `npm test` | Vitest: unit + integration (butuh `DATABASE_URL`) |
-| `npm run test:unit` | Unit test saja (tanpa database) |
-| `npm run test:e2e` | Playwright E2E: build production di `:3100`, mobile + desktop |
-| `npm run test:all` | Lint + typecheck + semua test |
-| `npm run verify` | Pengecekan cepat yang dijalankan pre-push hook (lint, typecheck, format, unit test) |
-| `npm run db:migrate` | Membuat & menerapkan migration (dev) |
-| `npm run db:deploy` | Menerapkan migration (production) |
-| `npm run db:seed` | Seed data master (program) |
-| `npm run db:studio` | Prisma Studio |
-| `npm run vercel-build` | Build Vercel (migration + seed hanya saat `VERCEL_ENV=production`) |
-| `npm run smoke -- <url>` | Smoke test pasca-deploy (read-only) |
+| `npm run setup` | Install dependensi frontend + `dotnet restore` |
+| `npm run dev:api` / `dev:web` | Dev server backend (:5080) / frontend (:3000) |
+| `npm run build:web` | Build SPA ke `backend/src/HabitAssic.Api/wwwroot` |
+| `npm run test:api` / `test:web` | xUnit backend / Vitest frontend |
+| `npm run verify` | Typecheck + test + format frontend, lalu `dotnet test` (dijalankan pre-push hook) |
+| `npm run db:migrate -- --name <nama>` | Membuat & menerapkan migrasi baru (database dev) |
+| `npm run db:deploy` | Menerapkan migrasi (production) |
+| `npm run db:status` | Status migrasi |
+| `npm run db:seed` | Seed program master (`database/seed.sql`, idempoten) |
 
-## Deploy
+Di dalam `frontend/`: `npm run dev | build | typecheck | test | format`.
+Di dalam `backend/`: `dotnet build | test | run --project src/HabitAssic.Api`.
 
-Vercel (region `sin1`) + Supabase (Singapura). Setiap `git push` menjalankan **pre-push hook** lokal (lint, typecheck, format, unit test; push dibatalkan kalau gagal). Push ke `main` lalu di-build dan di-deploy Vercel, dengan migration otomatis di Production. Langkah lengkap: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+## Build & deploy
 
-## Status
+```bash
+docker build -t habit-assic .
+docker run -p 8080:8080 --env-file .env -v habit-keys:/data/keys habit-assic
+```
 
-- [x] Phase 1 — Analysis & Architecture
-- [x] Phase 2 — Project Setup
-- [x] Phase 3 — Database
-- [x] Phase 4 — Authentication
-- [x] Phase 5 — User Feature
-- [x] Phase 6 — Admin Feature
-- [x] Phase 7 — UI Polish
-- [x] Phase 8 — Testing
-- [x] Phase 9 — Deployment
-- [ ] Phase 10 — Final Delivery
+Satu container menyajikan API (`/api/*`) dan SPA (semua route lain). Migrasi database dijalankan terpisah
+(`npm run db:deploy`) sebelum rilis. Langkah lengkap: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+Setiap `git push` menjalankan **pre-push hook** lokal (`npm run verify`); push dibatalkan kalau gagal.

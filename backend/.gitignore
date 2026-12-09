@@ -1,0 +1,8 @@
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+src/HabitAssic.Api/wwwroot/
+src/HabitAssic.Api/keys/
+appsettings.Local.json

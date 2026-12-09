@@ -1,0 +1,13 @@
+**/node_modules
+**/bin
+**/obj
+.git
+.githooks
+docs
+database
+frontend/dist
+backend/tests
+backend/src/HabitAssic.Api/wwwroot
+backend/src/HabitAssic.Api/keys
+.env*
+!.env.example
