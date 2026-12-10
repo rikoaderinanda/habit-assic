@@ -55,6 +55,7 @@ Buka `http://localhost:3000`. Port 3000 dipertahankan agar redirect URI Google y
 | `npm run db:deploy` | Menerapkan migrasi (production) |
 | `npm run db:status` | Status migrasi |
 | `npm run db:seed` | Seed program master (`database/seed.sql`, idempoten) |
+| `npm run db:migrate:app` | Migrasi + seed lewat perintah `migrate` aplikasi (sama dengan Job production, tanpa Prisma) |
 
 Di dalam `frontend/`: `npm run dev | build | typecheck | test | format`.
 Di dalam `backend/`: `dotnet build | test | run --project src/HabitAssic.Api`.
@@ -62,11 +63,15 @@ Di dalam `backend/`: `dotnet build | test | run --project src/HabitAssic.Api`.
 ## Build & deploy
 
 ```bash
-docker build -t habit-assic .
-docker run -p 8080:8080 --env-file .env -v habit-keys:/data/keys habit-assic
+docker compose up --build   # PostgreSQL → migrate → app di http://localhost:8080 (stack production lokal)
 ```
 
-Satu container menyajikan API (`/api/*`) dan SPA (semua route lain). Migrasi database dijalankan terpisah
-(`npm run db:deploy`) sebelum rilis. Langkah lengkap: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Satu image menyajikan API (`/api/*`) dan SPA (semua route lain). Image yang sama menjalankan migrasi
+(`dotnet HabitAssic.Api.dll migrate`: migrasi `database/migrations` + seed, kompatibel dengan `_prisma_migrations`).
+Key ring cookie disimpan di PostgreSQL, jadi container tidak butuh volume.
 
-Setiap `git push` menjalankan **pre-push hook** lokal (`npm run verify`); push dibatalkan kalau gagal.
+Production: **Cloud Run** (`asia-southeast1`) + **Neon** + Secret Manager, migrasi sebagai Cloud Run Job.
+Langkah lengkap: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+Setiap `git push` menjalankan **pre-push hook** lokal (`npm run verify`); push dibatalkan kalau gagal. Sengaja tanpa
+GitHub Actions (pembatasan billing); E2E dijalankan manual sebelum rilis.

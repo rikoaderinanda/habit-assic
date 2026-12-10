@@ -13,6 +13,32 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 
+if (args is ["migrate", ..])
+{
+    // Migration job (Cloud Run Job / compose "migrate"): needs only the database, not the web settings.
+    // From a checkout, the root .env is read like the Prisma CLI does (real environment variables win).
+    DotEnv.LoadNearest(Directory.GetCurrentDirectory());
+    // A direct/session connection: the advisory lock needs one (a transaction pooler would break it).
+    var url = new[] { "DIRECT_URL", "DATABASE_URL" }.Select(Environment.GetEnvironmentVariable)
+        .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+    var databaseDirectory = Migrator.FindDatabaseDirectory();
+    if (url is null || databaseDirectory is null)
+    {
+        Console.Error.WriteLine(url is null ? "DATABASE_URL (or DIRECT_URL) is required." : "database/migrations not found.");
+        return 1;
+    }
+    try
+    {
+        return await Migrator.RunAsync(ConnectionStrings.ToNpgsql(url), databaseDirectory, Console.WriteLine);
+    }
+    catch (Exception error)
+    {
+        // The failed migration was rolled back (one transaction each); nothing was recorded for it.
+        Console.Error.WriteLine($"Migration failed, rolled back: {error.Message}");
+        return 1;
+    }
+}
+
 var builder = WebApplication.CreateBuilder(args);
 if (builder.Environment.IsDevelopment())
 {
@@ -43,9 +69,13 @@ services.ConfigureHttpJsonOptions(o =>
 });
 
 // Session cookies must survive restarts and be readable by every instance: persist the key ring.
+// Default: in PostgreSQL (Cloud Run has no persistent disk). DATA_PROTECTION_KEYS_PATH = a folder instead
+// (a mounted volume on Docker/VPS; the E2E suite uses one).
 var dataProtection = services.AddDataProtection().SetApplicationName("habit-assic");
 if (settings.DataProtectionKeysPath is { } keysPath)
     dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+else
+    dataProtection.PersistKeysToDbContext<AppDbContext>();
 
 services.Configure<ForwardedHeadersOptions>(o =>
 {
@@ -84,7 +114,20 @@ app.UseAuthentication();
 app.UseCsrfHeaderCheck();
 app.UseAuthorization();
 
+// Liveness (the process answers) and readiness (the database answers) for uptime checks.
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
+app.MapGet("/api/health/ready", async (AppDbContext db, ILogger<AppDbContext> logger, CancellationToken ct) =>
+{
+    try
+    {
+        if (await db.Database.CanConnectAsync(ct)) return Results.Ok(new { status = "ok" });
+    }
+    catch (Exception error)
+    {
+        logger.LogWarning(error, "[health] database check failed");
+    }
+    return Results.Json(new { status = "unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+});
 app.MapAuthEndpoints();
 app.MapMemberEndpoints();
 app.MapAdminEndpoints();
@@ -97,6 +140,7 @@ app.MapFallbackToFile("index.html", new StaticFileOptions
 });
 
 app.Run();
+return 0;
 
 /// <summary>Exposed for integration tests (WebApplicationFactory).</summary>
 public partial class Program;

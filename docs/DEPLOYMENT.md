@@ -1,176 +1,404 @@
 # Habit Assic — Panduan Deployment
 
-> Target: **1 container Docker** (ASP.NET Core .NET 10 + SPA React) + **Supabase PostgreSQL** + **Google OAuth**.
-> Hosting container belum ditetapkan (REFACTOR_PLAN D4). Pilihan yang cocok: Azure App Service (Linux container),
-> Render, Fly.io, Railway, atau VPS dengan Docker — pilih region **Singapura** agar dekat dengan database.
+> Target: **1 service Cloud Run di Singapura** (`asia-southeast1`; API + SPA dalam 1 image), **Neon PostgreSQL**
+> (AWS Singapore), **Secret Manager** untuk secret, migrasi sebagai **Cloud Run Job**. Pola sama dengan project EventLy.
+> Ditulis 10 Desember 2026 (REFACTOR_PLAN Fase E). Tampilan konsol Google/Neon bisa berubah — sesuaikan.
+>
+> Production saat ini masih aplikasi **Next.js lama di Vercel + Supabase Tokyo** sampai cutover di §13.
 
 ```mermaid
 flowchart LR
-    U["📱 Anggota & Admin"] -- HTTPS --> C["Container habit-assic<br/>API /api/* + SPA"]
-    C -- "OAuth" --> G["Google"]
-    C -- "DATABASE_URL · pooler :6543" --> S[("Supabase PostgreSQL<br/>ap-southeast-1 (Singapura)")]
-    C -. "volume persisten" .-> K["/data/keys<br/>(key ring cookie)"]
-    M["npm run db:deploy + db:seed<br/>(lokal / CI, sebelum rilis)"] -- "DIRECT_URL · :5432" --> S
+    U["📱 Anggota & Admin"] -- HTTPS --> R["Cloud Run: habit-assic<br/>API /api/* + SPA<br/>asia-southeast1"]
+    R -- OAuth --> G["Google"]
+    R -- "DATABASE_URL (secret)" --> N[("Neon PostgreSQL<br/>AWS Singapore")]
+    J["Cloud Run Job: habit-migrate<br/>(image sama, argumen migrate)"] --> N
+    B["gcloud builds submit"] --> A["Artifact Registry"] --> R & J
 ```
 
 ## Daftar isi
 
-1. [Prasyarat](#1-prasyarat)
-2. [Supabase production](#2-supabase-production)
-3. [Migrasi database](#3-migrasi-database)
-4. [Build image](#4-build-image)
-5. [Jalankan container & environment variables](#5-jalankan-container--environment-variables)
-6. [Google OAuth untuk domain production](#6-google-oauth-untuk-domain-production)
-7. [Verifikasi](#7-verifikasi)
-8. [Buka aplikasi untuk semua anggota](#8-buka-aplikasi-untuk-semua-anggota)
-9. [Operasional sehari-hari](#9-operasional-sehari-hari)
-10. [Troubleshooting](#10-troubleshooting)
+0. [Baca dulu: yang harus beres sebelum rilis](#0-baca-dulu-yang-harus-beres-sebelum-rilis)
+1. [Biaya](#1-biaya)
+2. [Yang dibutuhkan](#2-yang-dibutuhkan)
+3. [Database: Neon](#3-database-neon)
+4. [Login Google](#4-login-google)
+5. [Secret & service account](#5-secret--service-account)
+6. [Konfigurasi](#6-konfigurasi)
+7. [Build image](#7-build-image)
+8. [Migrasi database (Cloud Run Job)](#8-migrasi-database-cloud-run-job)
+9. [Deploy service](#9-deploy-service)
+10. [Domain (opsional)](#10-domain-opsional)
+11. [Verifikasi](#11-verifikasi)
+12. [Buka aplikasi untuk semua anggota](#12-buka-aplikasi-untuk-semua-anggota)
+13. [Pindah dari Vercel + Supabase (sekali saja)](#13-pindah-dari-vercel--supabase-sekali-saja)
+14. [Operasional: rilis, rollback, backup](#14-operasional-rilis-rollback-backup)
+15. [Pemantauan](#15-pemantauan)
+16. [Menjalankan stack production secara lokal](#16-menjalankan-stack-production-secara-lokal)
+17. [Troubleshooting](#17-troubleshooting)
 
 ---
 
-## 1. Prasyarat
+## 0. Baca dulu: yang harus beres sebelum rilis
 
-| Kebutuhan | Kegunaan |
-|---|---|
-| Supabase | Database PostgreSQL |
-| Google Cloud (OAuth client) | Login Google |
-| Hosting container + **volume persisten** | Menjalankan image & menyimpan key ring cookie |
-| Node.js 24 + .NET SDK 10 (lokal/CI) | Build & migrasi |
+| # | Item | Kenapa | Status |
+|---|---|---|---|
+| B1 | Uji login Google sungguhan (REFACTOR_PLAN D3b) | E2E memakai cookie uji; alur Google asli (callback, akun baru, `ADMIN_EMAILS`) belum pernah dicoba di stack baru | Lakukan di URL Cloud Run **sebelum** cutover (§11) |
+| B2 | Backup | Neon Free menyimpan riwayat restore yang pendek | Ambil `pg_dump` sebelum cutover dan sebelum migrasi yang mengubah data (§14) |
+| B3 | Login ulang semua anggota | Format cookie .NET berbeda dari Auth.js: sesi lama tidak terbaca | Umumkan saat cutover (§13) |
+| B4 | Domain | Opsional. URL `*.run.app` sudah HTTPS dan cukup untuk login Google | Putuskan sebelum mengumumkan link |
 
-## 2. Supabase production
+Jangan pernah deploy dengan `ASPNETCORE_ENVIRONMENT=Development` ke URL publik (cookie tanpa flag `Secure`).
 
-Gunakan **project terpisah** dari development.
+## 1. Biaya
 
-1. https://supabase.com/dashboard → **New project** → nama `habit-assic-prod`, password yang hanya huruf & angka
-   (menghindari masalah URL-encoding), region **Southeast Asia (Singapore)**.
-2. **Connect** → tab **ORMs** → **Prisma**. Ambil dua connection string:
+Harga dan kuota gratis bisa berubah; cek halaman harga masing-masing. Perkiraan per Desember 2026:
 
-   | Nama di Supabase | Port | Dipakai sebagai |
-   |---|---|---|
-   | **Transaction pooler** | 6543 | `DATABASE_URL` (container), tambahkan `?pgbouncer=true&connection_limit=5` |
-   | **Session pooler** | 5432 | `DIRECT_URL` (hanya untuk migrasi) |
-
-   > Jangan pakai *Direct connection* (`db.<ref>.supabase.co`): di paket Free hanya IPv6.
-
-## 3. Migrasi database
-
-Tabel dibuat oleh migrasi SQL di `database/migrations` (lihat ARCHITECTURE §5). Jalankan dari komputer lokal atau CI
-dengan `.env` (atau env var) berisi `DATABASE_URL` & `DIRECT_URL` **production**:
-
-```bash
-npm install
-npm run db:deploy   # menerapkan migrasi yang belum ada (aman diulang)
-npm run db:seed     # program master Subuh Berjamaah & Tadarus Qur'an (idempoten)
-npm run db:status   # harus: "Database schema is up to date"
-```
-
-Database yang sebelumnya dipakai aplikasi Next.js **tidak perlu diubah**: skema dan riwayat migrasinya sama.
-
-## 4. Build image
-
-```bash
-docker build -t habit-assic .
-```
-
-Dockerfile multi-stage: (1) build SPA dengan Node, (2) `dotnet publish`, (3) image runtime `aspnet:10.0` berisi API + `wwwroot`.
-
-> Jaringan kantor dengan inspeksi TLS bisa membuat `dotnet restore` di dalam Docker gagal (`NU1301 UntrustedRoot`).
-> Build dari CI/hosting atau jaringan tanpa inspeksi TLS.
-
-## 5. Jalankan container & environment variables
-
-```bash
-docker run -d -p 8080:8080 --env-file .env.production -v habit-keys:/data/keys --name habit-assic habit-assic
-```
-
-| Variable | Wajib | Nilai |
+| Bagian | Gratis? | Catatan |
 |---|---|---|
-| `DATABASE_URL` | ✅ | Transaction pooler 6543 project **prod** |
-| `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | ✅ | OAuth client Google |
-| `ADMIN_EMAILS` | ✅ | Email admin awal, dipisah koma |
-| `APP_TIMEZONE` | opsional | Default `Asia/Jakarta` (sudah di-set di image) |
-| `DATA_PROTECTION_KEYS_PATH` | sudah di-set | `/data/keys` — **mount volume persisten** di sini |
-| `ASPNETCORE_HTTP_PORTS` | sudah di-set | `8080` |
+| Akun Google Cloud | Butuh **kartu kredit** | Billing harus aktif walau pemakaian di bawah kuota gratis |
+| Cloud Run | Kuota gratis bulanan (per billing account) | Cukup untuk asrama dengan `--min-instances 0`. `--min-instances 1` (tanpa cold start) **berbayar** |
+| Cloud Build | Menit build gratis | Rilis sesekali muat |
+| Artifact Registry | ±0,5 GB gratis | 1 image ±250 MB: hapus image lama (§15) |
+| Secret Manager | Gratis untuk beberapa secret | Habit Assic memakai 2 |
+| Domain mapping | Gratis di Singapura | Alasan memilih `asia-southeast1` |
+| Neon | Paket Free | Storage kecil (±0,5 GB, jauh di atas kebutuhan), **tidur saat idle** (bangun beberapa detik), riwayat restore pendek |
+| Google OAuth | Gratis | |
+| Domain | **Berbayar** tahunan | Opsional |
+
+**Usulan:** project GCP baru `habit-assic-prod`, ditautkan ke billing account yang sama dengan EventLy. Kuota gratis
+dihitung per billing account; secret dan akses tetap terpisah. Perkiraan ≈ Rp 0/bulan.
+
+Pasang **budget alert** lebih dulu: Google Cloud Console → *Billing → Budgets & alerts* → mis. USD 5, email di 50%, 90%, 100%.
+
+## 2. Yang dibutuhkan
+
+| Akun / alat | Untuk |
+|---|---|
+| Project Google Cloud dengan billing + [`gcloud` CLI](https://cloud.google.com/sdk/docs/install) | Cloud Run, Cloud Build, Artifact Registry, Secret Manager |
+| OAuth client Google yang sudah dipakai sekarang | Login (client id & secret yang sama, redirect URI ditambah) |
+| [Neon](https://neon.tech) | PostgreSQL |
+| Docker (laptop) | `pg_dump`/`psql` versi 17 untuk pemindahan data (§13) |
+
+Nilai yang dipakai di bawah (sesuaikan):
+
+```bash
+PROJECT=habit-assic-prod         # id project Google Cloud
+REGION=asia-southeast1           # Singapura: domain mapping gratis, satu kota dengan Neon
+REPO=habit-assic                 # repository Artifact Registry
+IMAGE=$REGION-docker.pkg.dev/$PROJECT/$REPO/habit-assic
+SA=habit-run@$PROJECT.iam.gserviceaccount.com
+```
+
+## 3. Database: Neon
+
+1. **New project** → region **AWS Asia Pacific (Singapore)**, PostgreSQL **17**, database `habit_assic`.
+2. Ambil koneksi **direct** (bukan *pooled*): aplikasi punya connection pool sendiri, dan migrasi butuh sesi biasa
+   (advisory lock, DDL).
+3. Tulis dalam format Npgsql, dengan pool kecil (5 koneksi × maksimal 2 instance):
+
+   ```
+   Host=ep-xxxx.ap-southeast-1.aws.neon.tech;Database=habit_assic;Username=habit_assic_owner;Password=…;SSL Mode=Require;Maximum Pool Size=5
+   ```
+
+   URL dari Neon (`postgresql://…?sslmode=require`) juga diterima dan dikonversi otomatis.
+4. Biarkan *point-in-time restore* aktif; catat berapa hari riwayat yang disimpan paket Anda (B2).
+
+Skema **tidak** dibuat manual: Job migrasi (§8) membuatnya dari `database/migrations`.
+
+## 4. Login Google
+
+Pakai OAuth client yang sudah ada (Google Cloud Console → **Google Auth Platform** → **Clients** → client web).
+
+1. **Authorized redirect URIs** → tambahkan `https://<url-cloud-run>/api/auth/callback/google` setelah §9 memberi URL-nya,
+   lalu `https://<domain>/api/auth/callback/google` bila memakai domain (§10).
+2. **Authorized JavaScript origins** → origin yang sama (`https://<url-cloud-run>`, `https://<domain>`).
+3. Biarkan URI lama (Vercel, `http://localhost:3000/...`) sampai cutover selesai; hapus URI Vercel setelah §13 langkah 8.
+
+> Perubahan di Google kadang baru berlaku beberapa menit kemudian. `redirect_uri_mismatch` → tunggu, coba lagi.
+
+## 5. Secret & service account
+
+Secret disimpan di Secret Manager — tidak pernah di image, file compose, atau Git.
+
+```bash
+gcloud config set project $PROJECT
+gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com \
+  secretmanager.googleapis.com
+
+printf '%s' 'Host=ep-…;Database=habit_assic;…;SSL Mode=Require;Maximum Pool Size=5' | gcloud secrets create habit-db --data-file=-
+printf '%s' '<client secret Google>'                                                  | gcloud secrets create habit-google-secret --data-file=-
+
+gcloud iam service-accounts create habit-run
+for s in habit-db habit-google-secret; do
+  gcloud secrets add-iam-policy-binding $s --member=serviceAccount:$SA --role=roles/secretmanager.secretAccessor
+done
+```
+
+> `printf '%s'` (bukan `echo`) agar tidak ada newline di ujung secret.
+
+## 6. Konfigurasi
+
+| Variable | Nilai production | Sumber |
+|---|---|---|
+| `DATABASE_URL` | Koneksi Neon direct (§3) | secret `habit-db` |
+| `AUTH_GOOGLE_SECRET` | Client secret OAuth | secret `habit-google-secret` |
+| `AUTH_GOOGLE_ID` | Client id OAuth (publik) | `deploy/prod.env.yaml` |
+| `ADMIN_EMAILS` | Email Google admin awal, dipisah koma | `deploy/prod.env.yaml` |
+| `APP_TIMEZONE` | `Asia/Jakarta` (default image) | `deploy/prod.env.yaml` |
+| `ASPNETCORE_ENVIRONMENT` | `Production` (default) | `deploy/prod.env.yaml` |
+| `DATA_PROTECTION_KEYS_PATH` | **Jangan di-set** | Key ring cookie disimpan di tabel `data_protection_keys` |
+
+Nilai non-secret di file `deploy/prod.env.yaml` (folder `deploy/` ada di `.gitignore` dan `.gcloudignore`):
+
+```yaml
+# Production settings that are not secrets (secrets live in Secret Manager). Never commit.
+ASPNETCORE_ENVIRONMENT: Production
+AUTH_GOOGLE_ID: "1234-abc.apps.googleusercontent.com"
+ADMIN_EMAILS: "pengurus@gmail.com"
+APP_TIMEZONE: Asia/Jakarta
+```
+
+```bash
+SECRETS=DATABASE_URL=habit-db:latest,AUTH_GOOGLE_SECRET=habit-google-secret:latest
+```
 
 Catatan:
-- **Volume `/data/keys` wajib persisten.** Tanpa itu setiap restart/redeploy membuat semua anggota ter-logout.
-  Bila menjalankan lebih dari satu instance, semua instance harus berbagi folder key ring yang sama.
-- Container mempercayai header `X-Forwarded-Proto/For` dari proxy hosting (HTTPS diterminasi di proxy).
-  Pastikan aplikasi hanya bisa diakses lewat proxy tersebut.
-- Health check: `GET /api/health` → `200 {"status":"ok"}`.
+- Aplikasi gagal start dengan daftar error yang jelas bila variabel wajib kosong (lihat log revisi).
+- Cloud Run mengirim `X-Forwarded-Proto: https`; aplikasi memercayainya sehingga redirect URI Google memakai `https://`.
 
-## 6. Google OAuth untuk domain production
+## 7. Build image
 
-1. https://console.cloud.google.com → **Google Auth Platform** → **Clients** → client web aplikasi.
-2. **Authorized JavaScript origins** → `https://<domain-anda>`
-3. **Authorized redirect URIs** → `https://<domain-anda>/api/auth/callback/google`
-4. **Save**. Biarkan URI `http://localhost:3000/...` tetap ada untuk development.
-
-> Perubahan di Google kadang baru berlaku setelah beberapa menit. `redirect_uri_mismatch` → tunggu lalu coba lagi.
-
-## 7. Verifikasi
+`Dockerfile` di root membangun SPA dan API menjadi 1 image (beserta `database/migrations` + `seed.sql` untuk perintah `migrate`).
 
 ```bash
-curl -i https://<domain>/api/health   # 200
-curl -i https://<domain>/api/me       # 401 + header keamanan (X-Frame-Options: DENY, nosniff, HSTS)
+npm run verify                       # test dulu (juga dijalankan pre-push hook)
+gcloud artifacts repositories create $REPO --repository-format=docker --location=$REGION   # sekali saja
+TAG=$(git rev-parse --short HEAD)
+gcloud builds submit --tag $IMAGE:$TAG .
 ```
 
-Lalu jalankan checklist manual M1–M8 di [TESTING.md](TESTING.md).
+`.gcloudignore` memastikan `.env*`, `deploy/`, test, `node_modules`, `bin/obj` tidak ikut terunggah ke Cloud Build.
 
-## 8. Buka aplikasi untuk semua anggota
+## 8. Migrasi database (Cloud Run Job)
 
-Selama status app Google masih **Testing**, hanya *test user* yang bisa login.
+Aplikasi tidak pernah mengubah skema saat start. Job menjalankan `dotnet HabitAssic.Api.dll migrate`, yang:
+
+- menerapkan migrasi di `database/migrations` yang belum ada, **satu transaksi per migrasi** (gagal = tidak ada yang berubah),
+- mencatatnya di tabel `_prisma_migrations` (checksum sama dengan Prisma, jadi `npx prisma migrate status` tetap akurat),
+- memakai advisory lock (dua Job tidak bisa jalan bersamaan),
+- lalu menjalankan `database/seed.sql` (idempoten: hanya menambah program master yang belum ada), dan keluar.
+
+```bash
+# pertama kali
+gcloud run jobs create habit-migrate --image $IMAGE:$TAG --region $REGION --args migrate \
+  --service-account $SA --env-vars-file deploy/prod.env.yaml --set-secrets "$SECRETS" \
+  --max-retries 0 --task-timeout 600
+
+# setiap rilis (sebelum deploy service)
+gcloud run jobs update habit-migrate --image $IMAGE:$TAG --region $REGION
+gcloud run jobs execute habit-migrate --region $REGION --wait
+```
+
+Log Job (Cloud Run → Jobs → habit-migrate → Logs) menampilkan host database tujuan, migrasi yang diterapkan, dan seed.
+Migrasi hanya maju; periksa folder migrasi baru sebelum rilis, dan ambil backup bila migrasi mengubah/menghapus data.
+
+## 9. Deploy service
+
+```bash
+gcloud run deploy habit-assic --image $IMAGE:$TAG --region $REGION \
+  --service-account $SA --env-vars-file deploy/prod.env.yaml --set-secrets "$SECRETS" \
+  --allow-unauthenticated --port 8080 \
+  --cpu 1 --memory 512Mi --cpu-boost \
+  --min-instances 0 --max-instances 2 \
+  --concurrency 80 --timeout 60
+```
+
+- **`--min-instances 0`:** gratis, tapi request pertama setelah sepi menunggu cold start + Neon bangun (beberapa detik).
+  Wajar untuk asrama; `--min-instances 1` menghilangkannya dengan biaya instance yang selalu menyala.
+- **`--max-instances 2`:** × `Maximum Pool Size=5` = maksimal 10 koneksi ke Neon.
+- Sesi anggota tetap valid lintas deploy dan instance karena key ring disimpan di database.
+
+Perintah ini mencetak **Service URL** (`https://habit-assic-xxxx.asia-southeast1.run.app`). Daftarkan redirect URI-nya (§4).
+
+## 10. Domain (opsional)
+
+```bash
+gcloud beta run domain-mappings create --service habit-assic --domain <domain> --region $REGION
+```
+
+Tambahkan record DNS yang ditampilkan Google, tunggu sertifikat HTTPS terbit, lalu daftarkan
+`https://<domain>/api/auth/callback/google` di OAuth client (§4). Domain mapping berstatus *preview*; alternatif
+berbayar: Load Balancer atau Firebase Hosting di depan Cloud Run.
+
+## 11. Verifikasi
+
+```bash
+URL=https://<url-cloud-run-atau-domain>
+curl -s $URL/api/health          # {"status":"ok"}         proses hidup
+curl -s $URL/api/health/ready    # {"status":"ok"}         database terjangkau (503 bila tidak)
+curl -si $URL/api/me | head -12  # 401 + X-Frame-Options: DENY, nosniff, Strict-Transport-Security
+```
+
+Lalu checklist manual **M1–M8** di [TESTING.md](TESTING.md) — minimal M1 (login admin dari `ADMIN_EMAILS`), M2
+(login akun lain = anggota), M3 (lapor), M6 (nonaktifkan anggota). Ini sekaligus menutup **B1/D3b**.
+
+## 12. Buka aplikasi untuk semua anggota
+
+Selama status app Google masih **Testing**, hanya *test user* yang bisa login. (Bila client yang dipakai Vercel sudah
+*In production*, langkah ini sudah beres.)
 
 1. Google Cloud → **Google Auth Platform** → **Audience** → **Publish app**.
-2. Scope yang dipakai hanya `openid`, `email`, `profile` → **tanpa review Google**.
+2. Scope hanya `openid`, `email`, `profile` → tanpa review Google.
 3. **Jangan upload logo** di halaman Branding (memicu verifikasi brand berhari-hari).
-4. Bagikan link. Anggota otomatis terdaftar sebagai **USER** saat login pertama.
 
-Menambah admin: login sebagai admin → **Anggota** → buka anggota → **Jadikan admin**.
+Anggota baru otomatis terdaftar sebagai **USER** saat login pertama. Menambah admin: login sebagai admin → **Anggota** →
+buka anggota → **Jadikan admin**.
 
-## 9. Operasional sehari-hari
+## 13. Pindah dari Vercel + Supabase (sekali saja)
+
+Data production sekarang ada di **Supabase Tokyo**. Skema Neon dibuat oleh Job (§8), lalu **data saja** disalin.
+Kerjakan di jam sepi (setelah laporan Subuh, mis. pukul 08.00–10.00 WIB). `pg_dump`/`psql` dijalankan lewat Docker agar
+versinya 17.
+
+```bash
+SUPABASE="postgresql://postgres.<ref>:<password>@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres"   # session pooler 5432
+NEON="postgresql://habit_assic_owner:<password>@ep-xxxx.ap-southeast-1.aws.neon.tech/habit_assic?sslmode=require"
+PG="docker run --rm -i -v $PWD:/work -w /work postgres:17-alpine"
+```
+
+1. **Persiapan (boleh hari sebelumnya):** §3–§11 selesai di Cloud Run, login Google sudah diuji dengan data kosong.
+   Data uji yang terbentuk akan dihapus di langkah 4.
+2. **Hentikan penulisan di aplikasi lama.** Di Vercel: hapus/alihkan deployment production (atau set domain ke halaman
+   pemeliharaan) agar tidak ada laporan baru yang masuk ke Supabase setelah disalin.
+3. **Backup penuh Supabase** (simpan di tempat aman, bukan di repo):
+
+   ```bash
+   $PG pg_dump "$SUPABASE" --schema=public --no-owner --no-privileges --file=habit-supabase-$(date +%F).sql
+   ```
+
+4. **Kosongkan tabel data di Neon** (skema & riwayat migrasi tetap; program hasil seed dan data uji ikut terhapus,
+   karena id program harus sama dengan Supabase):
+
+   ```bash
+   $PG psql "$NEON" -v ON_ERROR_STOP=1 -c 'TRUNCATE logs, activities, accounts, users, programs, data_protection_keys RESTART IDENTITY'
+   ```
+
+5. **Salin data saja** dalam satu transaksi:
+
+   ```bash
+   $PG pg_dump "$SUPABASE" --data-only --schema=public --exclude-table=_prisma_migrations \
+     --no-owner --no-privileges --file=habit-data.sql
+   $PG psql "$NEON" -v ON_ERROR_STOP=1 --single-transaction --file=habit-data.sql
+   ```
+
+6. **Cocokkan jumlah baris** di kedua database (angkanya harus sama):
+
+   ```bash
+   Q="select 'users',count(*) from users union all select 'accounts',count(*) from accounts union all
+      select 'programs',count(*) from programs union all select 'activities',count(*) from activities union all
+      select 'logs',count(*) from logs order by 1"
+   $PG psql "$SUPABASE" -Atc "$Q"; $PG psql "$NEON" -Atc "$Q"
+   ```
+
+7. **Uji** di Cloud Run dengan akun admin: statistik dan monitoring menampilkan data lama dengan angka yang sama
+   seperti di aplikasi lama (M4, M5). Lalu umumkan link baru. Semua anggota **login ulang sekali** (B3).
+8. **Setelah stabil 1–2 minggu:** hapus project Vercel, hapus redirect URI Vercel di Google, hapus `.env.production.local`.
+   Project Supabase dipertahankan sebentar sebagai cadangan, lalu dihapus. Hapus juga file dump lokal.
+
+Rollback cutover (bila ada masalah besar sebelum langkah 8): aktifkan kembali deployment Vercel; data di Supabase
+masih utuh, tapi laporan yang masuk ke Neon sejak cutover harus disalin balik atau diisi ulang.
+
+## 14. Operasional: rilis, rollback, backup
 
 ### Rilis perubahan
 
-1. `git push` (pre-push hook menjalankan `npm run verify`).
-2. Bila ada migrasi baru: `npm run db:deploy` ke production **sebelum** container baru jalan.
-3. Build & deploy image baru (manual atau lewat pipeline hosting).
+```bash
+git push                                   # pre-push hook: npm run verify
+TAG=$(git rev-parse --short HEAD)
+gcloud builds submit --tag $IMAGE:$TAG .
+gcloud run jobs update habit-migrate --image $IMAGE:$TAG --region $REGION
+gcloud run jobs execute habit-migrate --region $REGION --wait
+gcloud run deploy habit-assic --image $IMAGE:$TAG --region $REGION
+```
+
+Sebaiknya tidak rilis antara pukul 04.00–07.00 WIB (jam lapor Subuh).
 
 ### Mengubah struktur database
 
 1. Ubah `database/schema.prisma`.
 2. Lokal (DB dev): `npm run db:migrate -- --name deskripsi_perubahan` → folder baru di `database/migrations/`.
-3. Sesuaikan `backend/src/HabitAssic.Api/Domain/Entities.cs` & `Data/AppDbContext.cs`, jalankan
-   `HABIT_DB_TESTS=1 dotnet test backend/HabitAssic.slnx`.
-4. Commit **termasuk folder migrasi**.
+3. Sesuaikan `backend/src/HabitAssic.Api/Domain/Entities.cs` & `Data/AppDbContext.cs`, lalu
+   `HABIT_DB_TESTS=1 dotnet test backend/HabitAssic.slnx` dan `npm run test:e2e`.
+4. Commit **termasuk folder migrasi**. File `.sql` migrasi dikunci ke LF (`.gitattributes`): checksum-nya dicatat di database.
 
 > Migrasi hanya maju. Untuk membatalkan, buat migrasi baru yang membalik perubahan.
 
-### Rollback
+### Rollback aplikasi
 
-Deploy ulang image versi sebelumnya. Database **tidak** ikut mundur; aman selama kode lama cocok dengan skema terbaru.
+```bash
+gcloud run revisions list --service habit-assic --region $REGION
+gcloud run services update-traffic habit-assic --region $REGION --to-revisions <revisi-sebelumnya>=100
+```
+
+Database **tidak** ikut mundur; aman selama kode lama cocok dengan skema terbaru. Bila tidak, restore dari riwayat Neon.
 
 ### Backup
 
 - Admin bisa **Export CSV** kapan saja.
-- Backup penuh: `pg_dump "<DIRECT_URL production>" --schema=public --no-owner --file=habit-backup-$(date +%F).sql`
+- Neon: *point-in-time restore* (lama riwayat sesuai paket).
+- Backup penuh manual (mis. bulanan, dan sebelum migrasi yang mengubah data):
+  `$PG pg_dump "$NEON" --schema=public --no-owner --file=habit-backup-$(date +%F).sql`
 
 ### Rotasi secret
 
-- Hapus isi volume key ring → semua anggota ter-logout (data aman).
-- Password database diganti → perbarui `DATABASE_URL` (container) & `DIRECT_URL` (migrasi) → restart.
+```bash
+printf '%s' '<nilai baru>' | gcloud secrets versions add habit-db --data-file=-
+gcloud run deploy habit-assic --image $IMAGE:$TAG --region $REGION   # revisi baru membaca :latest
+```
 
-## 10. Troubleshooting
+Mengosongkan tabel `data_protection_keys` membuat semua anggota ter-logout (data aman) — hanya bila key ring bocor.
+
+## 15. Pemantauan
+
+- **Log:** Cloud Run → habit-assic → *Logs*.
+- **Health:** `/api/health` (proses) dan `/api/health/ready` (database). Pasang *uptime check* (Cloud Monitoring) ke
+  `/api/health/ready`; ingat Neon Free tidur saat idle, jadi uptime check yang sering juga membuatnya terus bangun
+  (memakai jam compute) — interval 15–30 menit sudah cukup, atau tanpa uptime check.
+- **Biaya:** budget alert (§1); jam compute di dashboard Neon.
+- **Image lama:** simpan beberapa tag terakhir, hapus sisanya agar Artifact Registry tetap di kuota gratis:
+
+  ```bash
+  gcloud artifacts docker images list $IMAGE --include-tags --sort-by=~UPDATE_TIME
+  gcloud artifacts docker images delete $IMAGE:<tag-lama> --delete-tags --quiet
+  ```
+
+## 16. Menjalankan stack production secara lokal
+
+```bash
+docker compose up --build        # PostgreSQL → migrate (sekali jalan) → app di http://localhost:8080
+docker compose down              # berhenti (data tetap di volume pgdata); tambah -v untuk menghapus data
+```
+
+Sama dengan Cloud Run: image yang sama, Job `migrate` sebelum app, key ring di PostgreSQL. `DATABASE_URL` di `.env`
+**tidak** dipakai compose. Login Google sungguhan: isi `AUTH_GOOGLE_*` di `.env` dan daftarkan
+`http://localhost:8080/api/auth/callback/google` di OAuth client.
+
+Tanpa Docker, perintah migrasi yang sama bisa dijalankan dari checkout (membaca `DIRECT_URL`/`DATABASE_URL`):
+`dotnet run --project backend/src/HabitAssic.Api -- migrate`.
+
+## 17. Troubleshooting
 
 | Gejala | Penyebab | Solusi |
 |---|---|---|
-| `Error 400: redirect_uri_mismatch` | Domain belum/salah didaftarkan | §6, persis `https://<domain>/api/auth/callback/google` |
-| Redirect URI Google berisi `http://` | Proxy tidak mengirim `X-Forwarded-Proto` | Aktifkan forwarded headers di hosting |
-| "Access blocked: app has not completed verification" | App masih *Testing* | §8 Publish app |
-| Login kembali ke `/login?error=Configuration` | DB tidak terjangkau atau `AUTH_GOOGLE_*` salah | Cek log container |
-| Container gagal start dengan pesan env | Variabel wajib kosong | Isi sesuai §5 |
-| Semua orang ter-logout setiap deploy | `/data/keys` tidak persisten | Mount volume |
-| `prepared statement "s0" already exists` | `DATABASE_URL` tanpa `pgbouncer=true` | Tambahkan `?pgbouncer=true&connection_limit=5` |
-| `db:deploy` timeout (`P1001`) | `DIRECT_URL` memakai 6543 atau alamat Direct IPv6 | Gunakan **Session pooler 5432** |
-| DB tidak terjangkau setelah libur | Project Supabase Free ter-pause | Dashboard Supabase → **Restore project** |
+| `Error 400: redirect_uri_mismatch` | URL belum/salah didaftarkan | §4, persis `https://<host>/api/auth/callback/google` |
+| Redirect URI Google berisi `http://` | Proxy tidak mengirim `X-Forwarded-Proto` | Cloud Run mengirimnya; periksa bila ada proxy lain di depan |
+| "Access blocked: app has not completed verification" | App masih *Testing* | §12 Publish app |
+| Login kembali ke `/login?error=Configuration` | DB tidak terjangkau atau `AUTH_GOOGLE_*` salah | Log revisi; `/api/health/ready` |
+| Revisi gagal start, log berisi "Konfigurasi tidak valid" | Variabel wajib kosong | Isi sesuai §6 |
+| Job migrate: "failed earlier and was not rolled back" | Migrasi pernah gagal di luar Job ini (mis. Prisma) | Perbaiki DB, lalu `npx prisma migrate resolve --rolled-back <nama>` |
+| Job migrate: "Migration failed, rolled back: …" | SQL migrasi error | Tidak ada yang berubah; perbaiki migrasi, rilis ulang |
+| Semua orang ter-logout setiap deploy | `DATA_PROTECTION_KEYS_PATH` ter-set ke folder di container | Hapus variabel itu (key ring kembali ke database) |
+| Request pertama pagi hari lambat | Cold start + Neon bangun | Wajar; `--min-instances 1` bila mengganggu (berbayar) |
+| `remaining connection slots are reserved` | Pool × instance melebihi batas Neon | Kecilkan `Maximum Pool Size` atau `--max-instances` |
+| `prepared statement "s0" already exists` | Memakai pooled connection (PgBouncer) tanpa penanda | Pakai koneksi *direct* Neon (§3) |
 | Tanggal laporan salah hari | `APP_TIMEZONE` diubah | Kembalikan ke `Asia/Jakarta` |

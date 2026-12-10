@@ -4,7 +4,6 @@
 .git
 .githooks
 docs
-database
 frontend/dist
 backend/tests
 e2e

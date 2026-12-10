@@ -21,3 +21,6 @@ npm-debug.log*
 # env files (can opt-in for committing if needed)
 .env*
 !.env.example
+
+# production settings for gcloud (docs/DEPLOYMENT.md §6) — never commit
+deploy/

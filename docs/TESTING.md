@@ -6,7 +6,7 @@
 
 | Lapisan | Tools | Jumlah | Hasil |
 |---|---|---|---|
-| Unit backend (aturan bisnis) | xUnit | 53 test · 4 file | ✅ 53/53 |
+| Unit backend (aturan bisnis + connection string) | xUnit | 59 test · 5 file | ✅ 59/59 |
 | Pemetaan EF Core ↔ skema DB | xUnit, opt-in `HABIT_DB_TESTS=1` | 1 test | ✅ terhadap skema hasil `db:deploy` (Oktober 2026, PostgreSQL 17 lokal) |
 | Unit frontend | Vitest | 8 test · 1 file | ✅ 8/8 |
 | Statis | TypeScript strict, Prettier, .NET `TreatWarningsAsErrors` | — | ✅ bersih |

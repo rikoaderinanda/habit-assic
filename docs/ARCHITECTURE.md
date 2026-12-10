@@ -212,7 +212,7 @@ flowchart LR
     U -- "fetch /api (same origin)" --> API
     API <-- "OAuth code flow" --> G
     API -- "EF Core + Npgsql (DATABASE_URL)" --> POOL --> PG
-    DEV["npm run db:deploy<br/>(Prisma CLI, lokal/CI)"] -- "DIRECT_URL :5432" --> PG
+    DEV["perintah migrate (Cloud Run Job)<br/>atau npm run db:deploy (Prisma CLI)"] -- "DIRECT_URL" --> PG
 ```
 
 Satu origin: backend menyajikan file statis SPA sekaligus API, sehingga cookie sesi `SameSite=Lax` cukup dan tidak ada CORS.
@@ -284,7 +284,8 @@ Keputusan penting:
 - Token OAuth Google (access/refresh/id) **tidak disimpan**. Aplikasi hanya butuh identitas.
 - `returnUrl` disanitasi (`Common/SafeRedirect.cs`) agar tidak bisa dipakai untuk open redirect.
 - Redirect URI Google tetap `<origin>/api/auth/callback/google` (sama dengan aplikasi Next.js sebelumnya).
-- Key ring DataProtection wajib persisten di production (`DATA_PROTECTION_KEYS_PATH`), jika tidak semua sesi hilang tiap restart.
+- Key ring DataProtection disimpan di tabel `data_protection_keys` (`PersistKeysToDbContext`), sehingga sesi tetap valid
+  lintas restart, deploy, dan instance tanpa disk persisten. `DATA_PROTECTION_KEYS_PATH` (opsional) memakai folder sebagai gantinya.
 
 ### 3.4 Alur Submit Laporan
 
@@ -457,12 +458,12 @@ Tanpa Radix/shadcn/Recharts: elemen native (`<select>`, `<dialog>`) dan chart CS
 
 | Variable | Wajib | Keterangan |
 |---|---|---|
-| `DATABASE_URL` | ✅ | Supabase **pooler** 6543 (`?pgbouncer=true&connection_limit=5`). Format URL `postgresql://…` dikonversi otomatis; connection string Npgsql juga diterima. |
-| `DIRECT_URL` | Migrasi | Supabase **session** 5432 — khusus CLI migrasi. Tidak dibutuhkan container. |
+| `DATABASE_URL` | ✅ | Target production: Neon koneksi *direct* (`SSL Mode=Require;Maximum Pool Size=5`). Supabase pooler 6543 (`?pgbouncer=true&connection_limit=5`) juga didukung. Format URL `postgresql://…` dikonversi otomatis; connection string Npgsql juga diterima. |
+| `DIRECT_URL` | Migrasi | Koneksi non-pooler untuk migrasi (perintah `migrate` memakainya bila ada, lalu `DATABASE_URL`). Di Neon = `DATABASE_URL`. |
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | ✅ | OAuth client Google (alias `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`) |
 | `ADMIN_EMAILS` | ✅ | Daftar email admin awal, dipisah koma |
 | `APP_TIMEZONE` | ⛔ | Default `Asia/Jakarta` |
-| `DATA_PROTECTION_KEYS_PATH` | Production | Folder key ring cookie (volume persisten). Image Docker: `/data/keys`. |
+| `DATA_PROTECTION_KEYS_PATH` | ⛔ | Folder key ring cookie. Kosong (default) = key ring di tabel `data_protection_keys`. |
 
 Backend gagal start dengan pesan jelas bila variabel wajib kosong (`Infrastructure/AppSettings.cs`).
 Saat Development, backend membaca `.env` di root repo.

@@ -159,3 +159,16 @@ model Log {
   @@index([action, createdAt])
   @@map("logs")
 }
+
+// ─── Infrastructure ─────────────────────────────────────────────────────────
+
+/// ASP.NET Core Data Protection key ring: encrypts the session cookie. Kept in the database so sessions
+/// survive deploys and are valid on every Cloud Run instance (no persistent disk there).
+/// Written by the backend only (PersistKeysToDbContext); never edit rows by hand.
+model DataProtectionKey {
+  id           Int     @id @default(autoincrement())
+  friendlyName String? @map("friendly_name")
+  xml          String?
+
+  @@map("data_protection_keys")
+}

@@ -2,6 +2,7 @@ using System.Text;
 
 using HabitAssic.Api.Domain;
 
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 using Npgsql;
@@ -15,13 +16,16 @@ namespace HabitAssic.Api.Data;
 /// snake_case tables/columns, PostgreSQL enums with UPPER_SNAKE labels, int[] schedule, jsonb metadata.
 /// Ids and updated_at have no database default there, so they are set in <see cref="SaveChangesAsync"/>.
 /// </summary>
-public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<User> Users => Set<User>();
     public DbSet<Account> Accounts => Set<Account>();
     public DbSet<HabitProgram> Programs => Set<HabitProgram>();
     public DbSet<Activity> Activities => Set<Activity>();
     public DbSet<AuditLog> Logs => Set<AuditLog>();
+
+    /// <summary>Session-cookie key ring (Data Protection), shared by every instance and kept across deploys.</summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     // One shared instance: EF caches its internal service provider per options, and a new translator
     // per DbContext would make every request build a new one.
@@ -120,6 +124,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.SetNull);
         });
+
+        b.Entity<DataProtectionKey>(e =>
+        {
+            e.ToTable("data_protection_keys");
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FriendlyName).HasColumnName("friendly_name");
+            e.Property(x => x.Xml).HasColumnName("xml");
+        });
     }
 
     public const string UniqueDailyReport = "activities_user_id_program_id_date_key";
@@ -180,7 +192,8 @@ public static class ConnectionStrings
     /// </summary>
     public static string ToNpgsql(string value)
     {
-        if (!value.StartsWith("postgres://") && !value.StartsWith("postgresql://")) return value;
+        if (!value.StartsWith("postgres://") && !value.StartsWith("postgresql://"))
+            return WithoutGss(new NpgsqlConnectionStringBuilder(value), value);
 
         var uri = new Uri(value);
         var userInfo = uri.UserInfo.Split(':', 2);
@@ -218,6 +231,17 @@ public static class ConnectionStrings
         if (builder.Host!.EndsWith(".supabase.com") || builder.Host.EndsWith(".supabase.co"))
             builder.SslMode = SslMode.Require;
 
+        return WithoutGss(builder, value);
+    }
+
+    /// <summary>
+    /// Kerberos/GSS is never used (password auth over TLS). Npgsql would otherwise probe for libgssapi on every
+    /// connection and log "Cannot load library libgssapi_krb5.so.2" in the container. Kept if set explicitly.
+    /// </summary>
+    private static string WithoutGss(NpgsqlConnectionStringBuilder builder, string original)
+    {
+        if (original.Contains("gss", StringComparison.OrdinalIgnoreCase)) return builder.ConnectionString;
+        builder.GssEncryptionMode = GssEncryptionMode.Disable;
         return builder.ConnectionString;
     }
 

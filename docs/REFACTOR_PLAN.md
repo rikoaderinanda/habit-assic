@@ -90,7 +90,7 @@ Status: ✅ selesai · 🟡 sebagian · ⬜ belum
   pindah halaman di Chrome terbaru** (`useEffect` mengembalikan Promise dari `window.scrollTo`), kontras teks kalender
   (hari belum tiba & sel Berjamaah) di bawah WCAG AA.
 
-### Fase E — Persiapan deploy (pola project EventLy) · status: **rencana, belum dikerjakan**
+### Fase E — Persiapan deploy (pola project EventLy) · status: **E1–E8 (repo) ✅ 10 Desember 2026; E9–E20 menunggu pemilik project**
 
 Acuan: `D:\Riko\EventLy` (`compose.yaml`, `Dockerfile` dengan argumen `migrate`, `.gcloudignore`, `deploy/prod.env.yaml`
 di luar git, `docs/deployment-guide.md`). Keputusan pemilik project (10 November 2026): **sama seperti EventLy,
@@ -119,18 +119,18 @@ Fakta yang memengaruhi rencana:
 allowance, dan secret/akses terpisah dari EventLy. Yang tetap butuh kartu kredit: billing aktif di Google Cloud.
 Domain (opsional) berbayar tahunan. Wajib pasang **budget alert** (mis. USD 5).
 
-**Perubahan di repo**
+**Perubahan di repo** (semua ✅ 10 Desember 2026)
 
 | # | Task | Isi |
 |---|---|---|
-| E1 | `compose.yaml` (stack lokal) | `postgres:17-alpine` (+ healthcheck, volume) → `migrate` (sekali jalan) → `app` di `http://localhost:8080`. Nilai dari `.env`, default khusus lokal. |
-| E2 | Perintah `migrate` di image | `dotnet HabitAssic.Api.dll migrate`: menerapkan `database/migrations/*/migration.sql` yang belum ada, **kompatibel dengan tabel `_prisma_migrations`** (checksum SHA-256 sama, satu transaksi per migrasi, advisory lock), lalu `seed.sql`, lalu exit. Folder `database/` disalin ke image. Prisma CLI tetap dipakai di laptop untuk *membuat* migrasi baru. |
-| E3 | Key ring cookie di PostgreSQL | Tabel `data_protection_keys` (migrasi baru) + `PersistKeysToDbContext`. Sesi tetap valid lintas deploy & instance. Opsi folder tetap ada untuk Docker/VPS. |
-| E4 | Health check | `/api/health` (proses, sudah ada) + `/api/health/ready` (cek DB) untuk uptime check. |
-| E5 | File deploy | `.gcloudignore` (secret, `deploy/`, `docs/`, test, `node_modules`, `bin/obj` tidak ikut ke Cloud Build), `deploy/` di `.gitignore`. |
-| E6 | Koneksi Neon | Connection string Npgsql *direct* (`Host=ep-….ap-southeast-1.aws.neon.tech;…;SSL Mode=Require`), sudah didukung `ConnectionStrings.ToNpgsql`. `Maximum Pool Size` kecil (mis. 5) × `--max-instances 2`. `DIRECT_URL` = koneksi yang sama. `.env.example` diperbarui. |
-| E7 | `docs/DEPLOYMENT.md` | Ditulis ulang mengikuti struktur panduan EventLy: blocker sebelum rilis, biaya & budget alert, prasyarat, Neon, Google OAuth (redirect URI + client secret), Secret Manager + service account, konfigurasi, build, migrasi (Job), deploy service, domain, pemindahan data, rilis & rollback, pemantauan, hapus image lama. |
-| E8 | CI (opsional) | EventLy memakai GitHub Actions. Habit Assic sengaja memakai pre-push hook (pembatasan billing Actions). Tetap hook; workflow ditambah hanya jika Actions bisa dipakai. |
+| ✅ E1 | `compose.yaml` (stack lokal) | `postgres:17-alpine` (+ healthcheck, volume) → `migrate` (sekali jalan) → `app` di `http://localhost:8080`. Nilai dari `.env`, default khusus lokal. |
+| ✅ E2 | Perintah `migrate` di image | `dotnet HabitAssic.Api.dll migrate`: menerapkan `database/migrations/*/migration.sql` yang belum ada, **kompatibel dengan tabel `_prisma_migrations`** (checksum SHA-256 sama, satu transaksi per migrasi, advisory lock), lalu `seed.sql`, lalu exit. Folder `database/` disalin ke image. Prisma CLI tetap dipakai di laptop untuk *membuat* migrasi baru. |
+| ✅ E3 | Key ring cookie di PostgreSQL | Tabel `data_protection_keys` (migrasi baru) + `PersistKeysToDbContext`. Sesi tetap valid lintas deploy & instance. Opsi folder tetap ada untuk Docker/VPS. |
+| ✅ E4 | Health check | `/api/health` (proses, sudah ada) + `/api/health/ready` (cek DB) untuk uptime check. |
+| ✅ E5 | File deploy | `.gcloudignore` (secret, `deploy/`, `docs/`, test, `node_modules`, `bin/obj` tidak ikut ke Cloud Build), `deploy/` di `.gitignore`. |
+| ✅ E6 | Koneksi Neon | Connection string Npgsql *direct* (`Host=ep-….ap-southeast-1.aws.neon.tech;…;SSL Mode=Require`), sudah didukung `ConnectionStrings.ToNpgsql`. `Maximum Pool Size` kecil (mis. 5) × `--max-instances 2`. `DIRECT_URL` = koneksi yang sama. `.env.example` diperbarui. |
+| ✅ E7 | `docs/DEPLOYMENT.md` | Ditulis ulang mengikuti struktur panduan EventLy: blocker sebelum rilis, biaya & budget alert, prasyarat, Neon, Google OAuth (redirect URI + client secret), Secret Manager + service account, konfigurasi, build, migrasi (Job), deploy service, domain, pemindahan data, rilis & rollback, pemantauan, hapus image lama. |
+| ✅ E8 | CI (opsional) | **Keputusan: tetap pre-push hook (`npm run verify`), tanpa GitHub Actions** (pembatasan billing Actions). E2E dijalankan manual sebelum rilis (butuh PostgreSQL). Workflow ditambah hanya jika Actions bisa dipakai. |
 
 **Langkah di Google Cloud & Neon (dikerjakan pemilik project, panduan di E7)**
 
@@ -153,6 +153,17 @@ Domain (opsional) berbayar tahunan. Wajib pasang **budget alert** (mis. USD 5).
 | E18 | Uji Cloud Run + Neon dengan checklist M1–M8 (TESTING.md) memakai akun admin. |
 | E19 | Matikan penulisan di Vercel (hapus deployment/ganti domain) **sebelum** salin data final, agar tidak ada laporan yang hilang di Supabase. Umumkan link baru; semua anggota **login ulang sekali** (format cookie berbeda dari Auth.js). |
 | E20 | Setelah stabil ±1–2 minggu: hapus project Vercel, hapus redirect URI Vercel di Google, hapus `.env.production.local`; project Supabase dipertahankan sebagai cadangan, lalu dihapus. |
+
+**Verifikasi E1–E8 (10 Desember 2026)**
+
+| Cek | Hasil |
+|---|---|
+| `migrate` vs Prisma | DB lama (3 migrasi Prisma) → hanya migrasi baru diterapkan; jalan ulang → "up to date"; DB kosong → 4 migrasi + seed, lalu `prisma migrate status` "up to date" dengan checksum identik |
+| Migrasi gagal | Pesan "Migration failed, rolled back", exit 1, tidak ada tabel/baris `_prisma_migrations` yang tertinggal |
+| `docker compose up --build` | PostgreSQL → migrate (4 migrasi + seed) → app; `/api/health/ready` 200, SPA 200, `/api/auth/login` 302 ke Google, log bersih |
+| Key ring di DB | Setelah `--force-recreate` tetap 1 key (sesi tidak hilang) |
+| `dotnet test` | 59 lolos (+6 `ConnectionStringTests`: Neon/Supabase/Npgsql, GSS mati default) |
+| `prisma migrate diff` (schema ↔ migrasi) | Tidak ada perbedaan |
 
 ### Hasil verifikasi (15 Oktober 2026)
 

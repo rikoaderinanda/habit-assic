@@ -18,6 +18,7 @@
     "db:deploy": "prisma migrate deploy --schema database/schema.prisma",
     "db:status": "prisma migrate status --schema database/schema.prisma",
     "db:seed": "prisma db execute --schema database/schema.prisma --file database/seed.sql",
+    "db:migrate:app": "dotnet run --project backend/src/HabitAssic.Api -- migrate",
     "prepare": "node scripts/install-hooks.mjs"
   },
   "devDependencies": {
