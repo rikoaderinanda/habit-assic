@@ -136,4 +136,17 @@ public class AttendanceStatsTests
         Assert.Equal("29–31", AttendanceStats.WeeklyBuckets(AttendanceStats.Compute(new MonthRef(2026, 10), D("2026-11-01"), []))[^1].Label);
         Assert.Equal(4, AttendanceStats.WeeklyBuckets(AttendanceStats.Compute(new MonthRef(2026, 2), D("2026-03-01"), [])).Count);
     }
+
+    [Fact]
+    public void Combine_sums_months_and_recomputes_the_percentage()
+    {
+        var sep = AttendanceStats.Compute(Sep, D("2026-10-05"), Acts((1, 30, ActivityStatus.Jamaah)));
+        var oct = AttendanceStats.Compute(new MonthRef(2026, 10), D("2026-10-05"), []); // 1–4 missed, 5 pending
+        var both = AttendanceStats.Combine([sep, oct]);
+        Assert.Equal(new MonthRef(2026, 10), both.Month);
+        Assert.Equal((30, 4, 34), (both.Jamaah, both.Missed, both.EffectiveDays));
+        Assert.Equal(88, both.Percentage); // 30/34, not the average of 100% and 0%
+        Assert.Equal(61, both.Days.Count);
+        Assert.Same(sep, AttendanceStats.Combine([sep]));
+    }
 }

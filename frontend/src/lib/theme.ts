@@ -1,13 +1,16 @@
 import { useCallback, useState } from "react";
 
-export type ThemeChoice = "system" | "light" | "dark";
+/** "modern" is the default; "system" follows the device's light/dark setting. */
+export type ThemeChoice = "modern" | "system" | "light" | "dark";
+
+const CHOICES: readonly ThemeChoice[] = ["modern", "system", "light", "dark"];
 
 function read(): ThemeChoice {
   try {
-    const t = localStorage.getItem("theme");
-    return t === "light" || t === "dark" ? t : "system";
+    const t = localStorage.getItem("theme") as ThemeChoice | null;
+    return t && CHOICES.includes(t) ? t : "modern";
   } catch {
-    return "system";
+    return "modern";
   }
 }
 
@@ -20,7 +23,7 @@ export function useTheme() {
     if (next === "system") delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = next;
     try {
-      if (next === "system") localStorage.removeItem("theme");
+      if (next === "modern") localStorage.removeItem("theme");
       else localStorage.setItem("theme", next);
     } catch {
       // Storage unavailable (private mode): the choice still applies for this visit.

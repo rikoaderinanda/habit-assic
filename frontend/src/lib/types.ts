@@ -128,10 +128,15 @@ export type ReportResponse = {
   start: AyahRef;
 };
 
+/** The months a page sums: one month, or a range of up to 12 (?from=&to=). */
+export type Period = { from: MonthKey; to: MonthKey; months: number };
+
 export type OverviewResponse = {
   programs: Program[];
   program: Program | null;
   view: MonthView;
+  /** Range: stats/tadarus sum every month; perMonth feeds the per-month chart. */
+  period?: Period & { perMonth: Array<{ stats: StatsSummary; ayat: number }> };
   stats?: MonthlyStats;
   shalat?: { streak: number; weekly: WeekBucket[] };
   tadarus?: {
@@ -193,6 +198,23 @@ export type AdminDashboardResponse = {
     recent: Array<{ date: DateKey; members: number; hadir: number; ayat: number }>;
   } | null;
   month?: MonthKey;
+  /** The selected period: one month (from = to) or up to 12 months. */
+  period?: Period;
+  /** "day": one bar per day (one month); "month": one bar per month (date = first day). */
+  trendBy?: "day" | "month";
+  /** Totals over the members counted in the selected period. */
+  summary?: {
+    members: number;
+    jamaah: number;
+    sendiri: number;
+    hadir: number;
+    missed: number;
+    ayat: number;
+    effectiveDays: number;
+  };
+  /** Participation per day of the selected month (up to today); members = 0 off schedule. */
+  monthTrend?: DailyPoint[];
+  best?: MonitoringRow[];
   lowest?: MonitoringRow[];
   average?: number;
 };
@@ -205,6 +227,7 @@ export type MembersResponse = {
   program: Program | null;
   view: MonthView;
   query: { q: string; sort: SortKey; dir: "asc" | "desc"; status: "active" | "inactive" };
+  period?: Period;
   rows?: MonitoringRow[];
   page?: number;
   pageCount?: number;

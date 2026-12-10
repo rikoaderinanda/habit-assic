@@ -19,3 +19,25 @@ export function formatMonth(monthKey: string): string {
     timeZone: "UTC",
   }).format(new Date(`${monthKey}-01T00:00:00Z`));
 }
+
+/** "2026-12" → "Des 2026": a one-month period as the period picker and page descriptions render it. */
+export function shortMonthLabel(monthKey: string): string {
+  const month = new Intl.DateTimeFormat("id-ID", { month: "short", timeZone: "UTC" }).format(
+    new Date(`${monthKey}-01T00:00:00Z`),
+  );
+  return `${month} ${monthKey.slice(0, 4)}`;
+}
+
+/** "2026-12" + 1 → "2027-01". */
+export function addMonthsKey(monthKey: string, delta: number): string {
+  const [y, m] = monthKey.split("-").map(Number);
+  const index = y * 12 + (m - 1) + delta;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
+}
+
+/** Every month from `from` to `to`, oldest first. */
+export function monthsBetween(from: string, to: string): string[] {
+  const months = [from];
+  while (months[months.length - 1] < to) months.push(addMonthsKey(months[months.length - 1], 1));
+  return months;
+}

@@ -32,7 +32,32 @@
   --missed: oklch(0.86 0.01 160);
 }
 
-/* Dark tokens: explicit choice, and the system preference unless the user picked light. */
+/*
+ * Modern (the default): cool neutral canvas, crisp white cards lifted by a soft shadow instead of a border,
+ * a deeper emerald accent and rounder corners. Always light; "Gelap" is the dark choice.
+ */
+:root[data-theme="modern"] {
+  color-scheme: light;
+  --bg: oklch(0.972 0.003 250);
+  --surface: oklch(1 0 0);
+  --surface-2: oklch(0.955 0.004 250);
+  --border: oklch(0.93 0.005 250);
+  --border-strong: oklch(0.87 0.007 250);
+  --text: oklch(0.2 0.012 255);
+  --text-muted: oklch(0.5 0.014 255);
+  --primary: oklch(0.5 0.12 165);
+  --primary-hover: oklch(0.44 0.115 165);
+  --primary-fg: oklch(0.99 0.005 165);
+  --primary-soft: oklch(0.95 0.035 165);
+  --primary-soft-fg: oklch(0.37 0.09 165);
+  --ring: oklch(0.66 0.13 165);
+  --jamaah: oklch(0.6 0.13 165);
+  --missed: oklch(0.88 0.006 250);
+  --radius-card: 1.25rem;
+  --card-shadow: 0 1px 2px oklch(0.2 0.02 255 / 0.04), 0 4px 16px oklch(0.2 0.02 255 / 0.05);
+}
+
+/* Dark tokens: explicit choice, and the system preference ("Sistem", no attribute) when it is dark. */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: oklch(0.165 0.008 165);
@@ -59,7 +84,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme]) {
     color-scheme: dark;
     --bg: oklch(0.165 0.008 165);
     --surface: oklch(0.2 0.01 165);
@@ -153,11 +178,15 @@
 }
 
 @layer components {
-  /* Flat card: 1px border, no heavy shadow. */
+  /* Flat card: 1px border, no heavy shadow (Modern: a soft shadow, the border fades into it). */
   .card {
     border: 1px solid var(--border);
     background: var(--surface);
     border-radius: var(--radius-card);
+    box-shadow: var(--card-shadow, none);
+  }
+  :root[data-theme="modern"] .card {
+    border-color: oklch(0.2 0.02 255 / 0.04);
   }
   .field-input {
     width: 100%;

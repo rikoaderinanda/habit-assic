@@ -129,6 +129,19 @@ public class MonitoringTests
         Assert.Equal(29, new MonthRef(2028, 2).DaysInMonth);
     }
 
+    [Fact]
+    public void Period_lists_months_oldest_first_clamped_to_a_year_and_the_floor()
+    {
+        var last = new MonthRef(2026, 12);
+        Assert.Equal([last], MonthRef.Period(null, last));
+        Assert.Equal([last], MonthRef.Period("rusak", last));
+        Assert.Equal([last], MonthRef.Period("2027-02", last));
+        Assert.Equal([new MonthRef(2026, 10), new MonthRef(2026, 11), last], MonthRef.Period("2026-10", last));
+        Assert.Equal(12, MonthRef.Period("2020-01", last).Count);
+        Assert.Equal(new MonthRef(2026, 1), MonthRef.Period("2020-01", last)[0]);
+        Assert.Equal(new MonthRef(2026, 8), MonthRef.Period("2020-01", last, new MonthRef(2026, 8))[0]);
+    }
+
     [Theory]
     [InlineData("/dashboard/stats?month=2026-09#cal", "/dashboard/stats?month=2026-09#cal")]
     [InlineData("http://localhost:3000/admin/dashboard", "/admin/dashboard")]
@@ -142,4 +155,27 @@ public class MonitoringTests
     [InlineData("/api/auth/signout", "/dashboard")]
     public void Safe_redirect_never_leaves_the_origin(string? input, string expected) =>
         Assert.Equal(expected, SafeRedirect.Path(input));
+
+    [Fact]
+    public void Combine_sums_months_per_member_and_recomputes_the_percentage()
+    {
+        var a = new MemberInfo(Guid.NewGuid(), "Ahmad", "a@x.id", null, Role.User, true, DateTime.UtcNow);
+        var b = new MemberInfo(Guid.NewGuid(), "Budi", "b@x.id", null, Role.User, true, DateTime.UtcNow);
+        IReadOnlyList<MonitoringRow> november = [new(a, 20, 5, 0, 0, 5, 25, 30, 67), new(b, 0, 0, 0, 0, 0, 0, 0, 0)];
+        IReadOnlyList<MonitoringRow> december = [new(a, 10, 0, 0, 0, 0, 10, 10, 100), new(b, 3, 1, 0, 0, 6, 4, 10, 30)];
+
+        var rows = Monitoring.Combine([november, december]).ToDictionary(r => r.Member.Id);
+
+        // 30 jamaah of 40 counted days = 75% (not the average of 67% and 100%).
+        Assert.Equal(new MonitoringRow(a, 30, 5, 0, 0, 5, 35, 40, 75), rows[a.Id]);
+        Assert.Equal(new MonitoringRow(b, 3, 1, 0, 0, 6, 4, 10, 30), rows[b.Id]);
+    }
+
+    [Fact]
+    public void SumMonth_adds_member_days_into_one_point()
+    {
+        var month = new MonthRef(2026, 11);
+        DailyPoint[] days = [new(month.FirstDay, 3, 1, 1, 0, 1), new(month.FirstDay.AddDays(1), 3, 2, 0, 0, 1)];
+        Assert.Equal(new DailyPoint(month.FirstDay, 6, 3, 1, 0, 2), Monitoring.SumMonth(month, days));
+    }
 }

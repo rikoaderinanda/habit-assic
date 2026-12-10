@@ -61,6 +61,28 @@ public static class Monitoring
         }).ToList();
     }
 
+    /// <summary>
+    /// One row per member over several months: counts are summed and the percentage is recomputed from the
+    /// sums (BR-4), so a 3-month period weighs every counted day equally.
+    /// </summary>
+    public static List<MonitoringRow> Combine(IEnumerable<IReadOnlyList<MonitoringRow>> months) =>
+        months.SelectMany(rows => rows)
+            .GroupBy(r => r.Member.Id)
+            .Select(g =>
+            {
+                var jamaah = g.Sum(r => r.Jamaah);
+                var hadir = g.Sum(r => r.Hadir);
+                var effective = g.Sum(r => r.EffectiveDays);
+                return new MonitoringRow(g.First().Member, jamaah, g.Sum(r => r.Sendiri), hadir, g.Sum(r => r.Ayat),
+                    g.Sum(r => r.Missed), g.Sum(r => r.TotalInput), effective, AttendanceStats.PercentageOf(jamaah + hadir, effective));
+            })
+            .ToList();
+
+    /// <summary>Daily points summed per month (member-days): the chart of a multi-month period.</summary>
+    public static DailyPoint SumMonth(MonthRef month, IReadOnlyList<DailyPoint> days) =>
+        new(month.FirstDay, days.Sum(d => d.Members), days.Sum(d => d.Jamaah), days.Sum(d => d.Sendiri),
+            days.Sum(d => d.Hadir), days.Sum(d => d.Missed));
+
     public static List<MonitoringRow> Sort(IEnumerable<MonitoringRow> rows, SortKey key, bool descending)
     {
         var sign = descending ? -1 : 1;

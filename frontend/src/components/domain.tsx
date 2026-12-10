@@ -57,21 +57,35 @@ export function useSearchWith() {
   };
 }
 
+const shortMonth = new Intl.DateTimeFormat("id-ID", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** `compact`: smaller, with "Des 2026" — fits next to a page title on a phone. */
 export function MonthSwitcher({
   view,
+  compact,
 }: {
   view: { month: MonthKey; minMonth: MonthKey; maxMonth: MonthKey };
+  compact?: boolean;
 }) {
   const searchWith = useSearchWith();
   const prev = addMonths(view.month, -1);
   const next = addMonths(view.month, 1);
   const canPrev = compareMonths(prev, view.minMonth) >= 0;
   const canNext = compareMonths(next, view.maxMonth) <= 0;
-  const arrow =
-    "flex size-10 items-center justify-center rounded-xl text-muted transition-colors hover:bg-surface-2 hover:text-text";
+  const arrow = cn(
+    "flex items-center justify-center text-muted transition-colors hover:bg-surface-2 hover:text-text",
+    compact ? "size-8 rounded-lg" : "size-10 rounded-xl",
+  );
 
   return (
-    <nav aria-label="Pilih bulan" className="card flex items-center gap-1 p-1">
+    <nav
+      aria-label="Pilih bulan"
+      className={cn("card flex shrink-0 items-center p-1", compact ? "gap-0.5" : "gap-1")}
+    >
       {canPrev ? (
         <Link
           to={searchWith({ month: prev, page: undefined })}
@@ -85,9 +99,22 @@ export function MonthSwitcher({
           <ChevronLeft className="size-5" />
         </span>
       )}
-      <span className="min-w-32 text-center text-sm font-semibold tabular-nums" aria-live="polite">
-        {formatMonth(view.month)}
-      </span>
+      {compact ? (
+        <span
+          className="min-w-20 text-center text-sm font-semibold tabular-nums"
+          aria-live="polite"
+        >
+          <span aria-hidden>{shortMonth.format(new Date(`${view.month}-01T00:00:00Z`))}</span>
+          <span className="sr-only">{formatMonth(view.month)}</span>
+        </span>
+      ) : (
+        <span
+          className="min-w-32 text-center text-sm font-semibold tabular-nums"
+          aria-live="polite"
+        >
+          {formatMonth(view.month)}
+        </span>
+      )}
       {canNext ? (
         <Link
           to={searchWith({ month: next, page: undefined })}
@@ -398,10 +425,19 @@ export function ChartEmpty({ children }: { children: ReactNode }) {
 
 // ─── Monthly summary (Shalat) ──────────────────────────────────────────────
 
-export function MonthSummary({ stats, className }: { stats: MonthlyStats; className?: string }) {
+export function MonthSummary({
+  stats,
+  isRange = false,
+  className,
+}: {
+  stats: MonthlyStats;
+  /** Stats sum several months (a period), not one. */
+  isRange?: boolean;
+  className?: string;
+}) {
   return (
     <section
-      aria-label="Ringkasan bulan"
+      aria-label={isRange ? "Ringkasan periode" : "Ringkasan bulan"}
       className={cn("grid gap-3 sm:grid-cols-[auto_1fr]", className)}
     >
       <div className="card flex flex-col items-center justify-center gap-2 p-5">
@@ -411,7 +447,11 @@ export function MonthSummary({ stats, className }: { stats: MonthlyStats; classN
         </p>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Stat label="Total hari" value={stats.daysInMonth} hint="dalam bulan ini" />
+        <Stat
+          label="Total hari"
+          value={stats.daysInMonth}
+          hint={isRange ? "dalam periode ini" : "dalam bulan ini"}
+        />
         <Stat label="Berjamaah" value={stats.jamaah} hint="hari" tone="jamaah" />
         <Stat label="Sendiri" value={stats.sendiri} hint="hari" tone="sendiri" />
         <Stat label="Belum isi" value={stats.missed} hint="hari" tone="missed" />
@@ -546,11 +586,13 @@ export function TadarusSummary({
   stats,
   monthAyahs,
   progress,
+  isRange = false,
   className,
 }: {
   stats: MonthlyStats;
   monthAyahs: number;
   progress: TadarusProgress;
+  isRange?: boolean;
   className?: string;
 }) {
   return (
@@ -566,7 +608,11 @@ export function TadarusSummary({
           <Stat label="Sesi terjadwal" value={stats.effectiveDays} hint="sampai hari ini" />
           <Stat label="Hadir" value={stats.hadir} hint="sesi" tone="jamaah" />
           <Stat label="Belum isi" value={stats.missed} hint="sesi" tone="missed" />
-          <Stat label="Ayat dibaca" value={number(monthAyahs)} hint="bulan ini" />
+          <Stat
+            label="Ayat dibaca"
+            value={number(monthAyahs)}
+            hint={isRange ? "periode ini" : "bulan ini"}
+          />
         </div>
       </div>
       <section className="card p-5">

@@ -331,10 +331,10 @@ sequenceDiagram
 | `/login` | Publik | Tombol "Login dengan Google" + pesan error login |
 | `/dashboard` | Semua (dengan grup) | Sapaan, daftar "Hari ini" (satu baris per program + tombol Lapor), "Belum lapor hari ini" di grup (ringkas, bisa dibuka), ringkasan bulan |
 | `/dashboard/report` · `/dashboard/report/:slug` | USER, ADMIN | Pilih program · form laporan hari ini (Shalat: status; Tadarus: surah & ayat). Di luar jadwal: info sesi berikutnya |
-| `/dashboard/stats` | USER, ADMIN | Progress ring, chart, kalender bulanan |
-| `/dashboard/history` | USER, ADMIN | Riwayat per bulan |
-| `/admin/dashboard` | ADMIN | Statistik hari ini + tren |
-| `/admin/members` | ADMIN | Tabel monitoring (search, filter bulan/status, sort, pagination) |
+| `/dashboard/stats` | USER, ADMIN | Progress ring, chart, kalender bulanan; filter periode (satu bulan atau rentang ≤ 12 bulan → ringkasan dijumlahkan + grafik per bulan) |
+| `/dashboard/history` | USER, ADMIN | Riwayat per bulan, atau rentang ≤ 12 bulan dikelompokkan per bulan |
+| `/admin/dashboard` | ADMIN, SUPER_USER | Filter periode (1 bulan, atau rentang sampai 12 bulan: preset 3/6 bulan atau pilih bulan awal–akhir) + program. Bulan berjalan: kartu "Hari ini" (ring sudah lapor, berjamaah/sendiri/belum, daftar belum lapor yang bisa dibuka) atau sesi Tadarus terakhir. Setiap periode: ringkasan (rata-rata %, laporan masuk, belum isi; rentang = jumlah per anggota lalu persentase dihitung ulang), partisipasi harian (1 bulan) atau per bulan (rentang), kartu Anggota dengan tombol tukar "Perlu perhatian" / "Paling konsisten" |
+| `/admin/members` | ADMIN | Tabel monitoring (search, filter periode (bulan atau rentang ≤ 12 bulan)/status, sort, pagination) |
 | `/admin/members/:id` | ADMIN | Detail anggota + riwayat + ubah role/status |
 | `/admin/programs` | ADMIN | Tambah/ubah/aktif-nonaktif program (grup yang dikelola) |
 | `/admin/groups` | ADMIN, SUPER_USER | ADMIN: grupnya + kode undangan. SUPER_USER: semua grup, buat/ubah/nonaktifkan, user tanpa grup |
@@ -355,18 +355,18 @@ Navigasi: bottom nav di mobile (**Beranda · Lapor · Statistik · Riwayat** + *
 | GET | `/api/auth/login?returnUrl=` · `/api/auth/callback/google` | Publik |
 | POST | `/api/auth/logout` | Login |
 | GET | `/api/me` (termasuk `group`) | Login |
-| GET | `/api/home` (termasuk `reminders`) · `/api/programs/active` · `/api/report/{slug}` · `/api/me/overview?program=&month=` | Login + grup |
+| GET | `/api/home` (termasuk `reminders`) · `/api/programs/active` · `/api/report/{slug}` · `/api/me/overview?program=&month=` · `?program=&from=&to=` | Login + grup |
 | POST | `/api/activities` | Login + grup |
 | POST | `/api/me/join` `{ code }` | Login (tanpa grup) |
 | GET | `/api/admin/groups` · POST `/api/admin/groups/{id}/invite-code` | Admin (grupnya) / Super user |
 | POST · PUT · PATCH | `/api/admin/groups` · `/api/admin/groups/{id}` · `/api/admin/groups/{id}/active` | Super user |
 | GET · PATCH | `/api/admin/groups/unassigned` · `/api/admin/members/{id}/group` `{ groupId }` | Super user |
-| GET | `/api/admin/dashboard?program=` | Admin |
-| GET | `/api/admin/members?program=&month=&q=&sort=&dir=&page=&status=` · `/api/admin/members/{id}?program=&month=` | Admin |
+| GET | `/api/admin/dashboard?program=&month=` · `?program=&from=&to=` | Admin |
+| GET | `/api/admin/members?program=&month=&q=&sort=&dir=&page=&status=` (atau `from=&to=`: angka per anggota dijumlahkan) · `/api/admin/members/{id}?program=&month=` | Admin |
 | PATCH | `/api/admin/members/{id}/role` · `/api/admin/members/{id}/active` | Admin |
 | GET · POST | `/api/admin/programs` | Admin |
 | PUT · PATCH | `/api/admin/programs/{id}` · `/api/admin/programs/{id}/active` | Admin |
-| GET | `/api/admin/export?…` (CSV) | Admin |
+| GET | `/api/admin/export?…` (CSV, ikut `month` atau `from`/`to`) | Admin |
 
 Error selalu berbentuk `{ code, message, fieldErrors? }` dengan pesan bahasa Indonesia
 (mis. `ALREADY_SUBMITTED`, `PROGRAM_CLOSED`, `VALIDATION`, `SELF_CHANGE`, `LAST_SUPER_USER`, `NO_GROUP`, `ALREADY_IN_GROUP`, `CSRF`).
@@ -388,7 +388,7 @@ menyertakan `group` di respons. `GET /api/admin/programs` menjawab `{ group, pro
 
 | Area | Standar |
 |---|---|
-| Kontras | Teks ≥ 4,5:1 (WCAG 2.1 AA) di tema light & dark. |
+| Kontras | Teks ≥ 4,5:1 (WCAG 2.1 AA) di tema Modern (default), Terang, dan Gelap. Pilihan tema per perangkat (localStorage): Modern · Sistem · Terang · Gelap. |
 | Responsif | Tanpa scroll horizontal di 360 / 768 / 1280px. Tabel monitoring ringkas di layar kecil. |
 | Sentuh | Target sentuh ≥ 40–44px di mobile. |
 | Keyboard & pembaca layar | Link "Lewati ke konten", `aria-current` di navigasi, status selalu ikon + teks, chart punya alternatif teks. |

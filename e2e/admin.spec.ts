@@ -1,6 +1,6 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "@playwright/test";
 
-import { formatMonth } from "./support/dates";
+import { formatMonth, monthsBetween, shortMonthLabel } from "./support/dates";
 import { count, logCount, programActive, userRow } from "./support/db";
 import { PROGRAM_SLUG, readRun, STATE } from "./support/fixtures";
 
@@ -25,14 +25,6 @@ async function getJson<T>(request: APIRequestContext, path: string): Promise<T> 
   return res.json() as Promise<T>;
 }
 
-/** Value of a stat tile inside a region (dashboard "Statistik hari ini"). */
-async function statValue(page: Page, region: string, label: string) {
-  const tile = page
-    .getByRole("region", { name: region })
-    .locator("div.card", { has: page.getByText(label, { exact: true }) });
-  return num(await tile.locator("p.text-2xl").innerText());
-}
-
 test.describe("Admin — dashboard", () => {
   test("statistik hari ini konsisten dengan API dan database", async ({ page }) => {
     const api = await getJson<{
@@ -53,30 +45,106 @@ test.describe("Admin — dashboard", () => {
     );
 
     await page.goto(`/admin/dashboard?program=${PROGRAM_SLUG}`);
-    const region = "Statistik hari ini";
-    const total = await statValue(page, region, "Total anggota");
-    const reported = await statValue(page, region, "Sudah input");
-    const pending = await statValue(page, region, "Belum input");
-    const jamaah = await statValue(page, region, "Berjamaah");
-    const sendiri = await statValue(page, region, "Sendiri");
+    const region = page.getByRole("region", { name: "Statistik hari ini" });
+    const metric = async (label: string) =>
+      num(
+        await region
+          .locator("dl > div", { has: page.getByText(label, { exact: true }) })
+          .locator("dd")
+          .innerText(),
+      );
+    const jamaah = await metric("Berjamaah");
+    const sendiri = await metric("Sendiri");
+    const pending = await metric("Belum lapor");
 
-    expect(total).toBe(api.today.totalMembers);
-    expect(reported).toBe(api.today.reported);
-    expect(reported + pending).toBe(total);
-    expect(jamaah + sendiri).toBe(reported);
-    await expect(page.getByRole("heading", { name: "14 hari terakhir" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Belum input hari ini" })).toBeVisible();
+    await expect(region.getByRole("img", { name: /^Sudah lapor hari ini: \d+%$/ })).toContainText(
+      `${api.today.reported}/${api.today.totalMembers}`,
+    );
+    expect(jamaah + sendiri).toBe(api.today.reported);
+    expect(api.today.reported + pending).toBe(api.today.totalMembers);
+    expect(pending).toBe(api.today.notReported);
+
+    // Who has not reported: collapsed to one line, opens into the full list.
+    const strip = region.getByTestId("pending-members");
+    await expect(strip).toContainText("Belum lapor:");
+    await strip.locator("summary").click();
+    await expect(strip.getByRole("link")).toHaveCount(api.today.notReported);
+    await expect(page.getByRole("heading", { name: "Partisipasi harian" })).toBeVisible();
+  });
+
+  test("filter periode: satu bulan lalu tanpa bagian hari ini", async ({ page }) => {
+    await page.goto(`/admin/dashboard?program=${PROGRAM_SLUG}`);
+    const current = await getJson<{ view: { month: string } }>(
+      page.request,
+      `/api/admin/dashboard?program=${PROGRAM_SLUG}`,
+    );
+    const [y, m] = current.view.month.split("-").map(Number);
+    const month = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+
+    await page.getByRole("button", { name: /^Periode:/ }).click();
+    const picker = page.getByRole("dialog", { name: "Pilih periode" });
+    if (m === 1) await picker.getByRole("button", { name: "Tahun sebelumnya" }).click();
+    await picker.getByRole("button", { name: formatMonth(month), exact: true }).click();
+    await picker.getByRole("button", { name: "Terapkan" }).click();
+    await expect(page).toHaveURL(new RegExp(`month=${month}`));
+
+    const api = await getJson<{ average: number; today: unknown; summary: { members: number } }>(
+      page.request,
+      `/api/admin/dashboard?program=${PROGRAM_SLUG}&month=${month}`,
+    );
+    expect(api.today).toBeNull();
+    await expect(
+      page.getByRole("heading", { name: `Ringkasan ${formatMonth(month)}` }),
+    ).toBeVisible();
+    await expect(page.getByRole("region", { name: "Statistik hari ini" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Partisipasi harian" })).toBeVisible();
+    const summary = page.getByRole("region", { name: `Ringkasan ${formatMonth(month)}` });
+    await expect(summary.getByTestId("summary-average").locator("p").first()).toHaveText(
+      `${api.average}%`,
+    );
+    await expect(summary).toContainText(`${api.summary.members} anggota`);
+  });
+
+  test("filter periode: beberapa bulan sekaligus (3 bulan)", async ({ page }) => {
+    await page.goto(`/admin/dashboard?program=${PROGRAM_SLUG}`);
+    await page.getByRole("button", { name: /^Periode:/ }).click();
+    await page
+      .getByRole("dialog", { name: "Pilih periode" })
+      .getByRole("button", { name: "3 bulan" })
+      .click();
+    await expect(page).toHaveURL(/from=\d{4}-\d{2}&to=\d{4}-\d{2}|to=\d{4}-\d{2}.*from=/);
+    const url = new URL(page.url());
+    const from = url.searchParams.get("from")!;
+    const to = url.searchParams.get("to")!;
+
+    const api = await getJson<{
+      average: number;
+      period: { from: string; to: string; months: number };
+      trendBy: string;
+      monthTrend: unknown[];
+      today: unknown;
+    }>(page.request, `/api/admin/dashboard?program=${PROGRAM_SLUG}&from=${from}&to=${to}`);
+    expect(api.period).toEqual({ from, to, months: api.monthTrend.length });
+    expect(api.period.months).toBeGreaterThan(1);
+    expect(api.trendBy).toBe("month");
+    // The period ends in the current month: today's card stays.
+    expect(api.today).not.toBeNull();
+    await expect(page.getByRole("heading", { name: "Partisipasi per bulan" })).toBeVisible();
+    await expect(page.getByTestId("summary-average").locator("p").first()).toHaveText(
+      `${api.average}%`,
+    );
   });
 
   test("tab program berpindah program (navigasi query)", async ({ page }) => {
     await page.goto(`/admin/dashboard?program=${PROGRAM_SLUG}`);
-    await expect(page.locator("main h1 + p")).toContainText("Subuh Berjamaah ·");
-    await page
-      .getByRole("navigation", { name: "Pilih program" })
-      .getByRole("link", { name: /Tadarus/ })
-      .click();
+    const tabs = page.getByRole("navigation", { name: "Pilih program" });
+    const current = tabs.locator('[aria-current="page"]');
+    await expect(current).toHaveText("Subuh Berjamaah");
+    await expect(page.getByRole("region", { name: "Statistik hari ini" })).toBeVisible();
+    await tabs.getByRole("link", { name: /Tadarus/ }).click();
     await expect(page).toHaveURL(/program=tadarus-quran/);
-    await expect(page.locator("main h1 + p")).toContainText("Tadarus Qur'an ·");
+    await expect(current).toHaveText("Tadarus Qur'an");
+    await expect(page.getByRole("region", { name: "Sesi tadarus" })).toBeVisible();
   });
 });
 
@@ -139,11 +207,51 @@ test.describe("Admin — monitoring anggota", () => {
     );
     for (const month of ["abc", "2999-01", "2026-13"]) {
       await page.goto(`/admin/members?program=${PROGRAM_SLUG}&month=${month}`);
-      await expect(page.locator("main h1 + p")).toHaveText(
-        `Subuh Berjamaah · ${formatMonth(view.month)}`,
+      await expect(page.getByRole("button", { name: /^Periode:/ })).toContainText(
+        shortMonthLabel(view.month),
       );
     }
-    await expect(page.getByRole("link", { name: /Bulan berikutnya/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Periode:/ })).toBeVisible();
+  });
+
+  test("filter periode: beberapa bulan dijumlahkan per anggota, export ikut periode", async ({
+    page,
+  }) => {
+    const run = readRun();
+    await page.goto(`/admin/members?program=${PROGRAM_SLUG}&q=${run.tag}`);
+    await page.getByRole("button", { name: /^Periode:/ }).click();
+    await page
+      .getByRole("dialog", { name: "Pilih periode" })
+      .getByRole("button", { name: "3 bulan" })
+      .click();
+    await expect(page).toHaveURL(/from=\d{4}-\d{2}/);
+    const url = new URL(page.url());
+    const from = url.searchParams.get("from")!;
+    const to = url.searchParams.get("to")!;
+    expect(url.searchParams.get("q")).toBe(run.tag);
+
+    type Members = {
+      period: { from: string; to: string; months: number };
+      rows: Array<{ member: { id: string }; jamaah: number; effectiveDays: number }>;
+    };
+    const base = `/api/admin/members?program=${PROGRAM_SLUG}&q=${run.tag}&sort=name&dir=asc`;
+    const range = await getJson<Members>(page.request, `${base}&from=${from}&to=${to}`);
+    const months = monthsBetween(from, to);
+    expect(range.period).toEqual({ from, to, months: months.length });
+    expect(months.length).toBeGreaterThan(1);
+    // Each member's numbers are the sum of the months in the period.
+    const single = await Promise.all(
+      months.map((m) => getJson<Members>(page.request, `${base}&month=${m}`)),
+    );
+    for (const row of range.rows) {
+      const per = single.map((s) => s.rows.find((r) => r.member.id === row.member.id));
+      expect(row.jamaah).toBe(per.reduce((n, r) => n + (r?.jamaah ?? 0), 0));
+      expect(row.effectiveDays).toBe(per.reduce((n, r) => n + (r?.effectiveDays ?? 0), 0));
+    }
+
+    const href = await page.getByRole("link", { name: /CSV/ }).getAttribute("href");
+    expect(href).toContain(`from=${from}`);
+    expect(href).toContain(`to=${to}`);
   });
 
   test("detail anggota: ringkasan dan riwayat sesuai API", async ({ page }) => {

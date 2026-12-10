@@ -175,7 +175,7 @@ public static class MemberEndpoints
     }
 
     /// <summary>Statistik & Riwayat: selected program + month, full per-day stats and program-specific extras.</summary>
-    private static async Task<IResult> GetOverviewAsync(string? program, string? month, CurrentUser current, IAppClock clock, ProgramQueries programs, ActivityQueries activities)
+    private static async Task<IResult> GetOverviewAsync(string? program, string? month, string? from, string? to, CurrentUser current, IAppClock clock, ProgramQueries programs, ActivityQueries activities)
     {
         var user = current.Required;
         var member = MemberInfo.From(user);
@@ -185,14 +185,35 @@ public static class MemberEndpoints
 
         var maxMonth = MonthRef.Of(today);
         var minMonth = MonthRef.Of(clock.DateOf(user.CreatedAt));
-        var resolved = MonthRef.Resolve(month, maxMonth, minMonth);
+        var resolved = MonthRef.Resolve(to ?? month, maxMonth, minMonth);
+        var months = MonthRef.Period(to is null ? null : from, resolved, minMonth);
         var view = new MonthView(resolved, minMonth, maxMonth, today);
         var programDtos = list.Select(ProgramDto.From).ToList();
 
         if (selected is null)
             return Results.Ok(new { Programs = programDtos, Program = (ProgramDto?)null, View = view });
 
-        var (stats, monthActivities) = await activities.MemberMonthAsync(member, selected, resolved, today);
+        // A range sums its months; the per-month numbers feed the "per bulan" chart.
+        var perMonth = new List<MonthlyStats>();
+        var monthActivities = new List<ActivityView>();
+        foreach (var m in months)
+        {
+            var (monthStats, inMonth) = await activities.MemberMonthAsync(member, selected, m, today);
+            perMonth.Add(monthStats);
+            monthActivities.AddRange(inMonth);
+        }
+        var stats = AttendanceStats.Combine(perMonth);
+        var period = new
+        {
+            From = months[0],
+            To = resolved,
+            Months = months.Count,
+            PerMonth = perMonth.Select(m => new
+            {
+                Stats = StatsSummary.From(m),
+                Ayat = TadarusRules.SumAyahs(monthActivities.Where(a => MonthRef.Of(a.Date) == m.Month).Select(a => a.Reading)),
+            }),
+        };
 
         if (selected.Kind == ProgramKind.Tadarus)
         {
@@ -202,6 +223,7 @@ public static class MemberEndpoints
                 Programs = programDtos,
                 Program = ProgramDto.From(selected),
                 View = view,
+                Period = period,
                 Stats = stats,
                 Tadarus = new
                 {
@@ -218,6 +240,7 @@ public static class MemberEndpoints
             Programs = programDtos,
             Program = ProgramDto.From(selected),
             View = view,
+            Period = period,
             Stats = stats,
             Shalat = new
             {

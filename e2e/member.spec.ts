@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
-import { formatMonth, todayKey } from "./support/dates";
+import { formatMonth, monthsBetween, shortMonthLabel, todayKey } from "./support/dates";
 import { activitiesOn, count, logCount } from "./support/db";
 import { PROGRAM_SLUG, readRun, STATE } from "./support/fixtures";
 
@@ -188,28 +188,101 @@ test.describe("Anggota — statistik & riwayat", () => {
   test("bulan tidak bisa melewati bulan berjalan", async ({ page }) => {
     const { view } = await overview(page.request);
     await page.goto(`/dashboard/stats?program=${PROGRAM_SLUG}&month=2999-01`);
-    await expect(page.locator("main h1 + p")).toHaveText(
-      `Subuh Berjamaah · ${formatMonth(view.month)}`,
+    await expect(page.getByRole("button", { name: /^Periode:/ })).toContainText(
+      shortMonthLabel(view.month),
     );
-    await expect(page.getByRole("link", { name: /Bulan berikutnya/ })).toHaveCount(0);
+    await page.getByRole("button", { name: /^Periode:/ }).click();
+    await expect(
+      page
+        .getByRole("dialog", { name: "Pilih periode" })
+        .getByRole("button", { name: "Tahun berikutnya" }),
+    ).toBeDisabled();
   });
 
-  // Same-route query navigations (month switch) must update the page without a full reload.
-  for (const path of ["/dashboard/stats", "/dashboard/history"]) {
-    test(`${path}: klik bulan sebelumnya lalu kembali`, async ({ page }) => {
-      await page.goto(path);
-      const description = page.locator("main h1 + p");
-      await expect(description).toBeVisible();
-      const current = await description.innerText();
+  test("statistik: beberapa bulan dijumlahkan, grafik per bulan, lalu kembali satu bulan", async ({
+    page,
+  }) => {
+    await page.goto(`/dashboard/stats?program=${PROGRAM_SLUG}`);
+    await expect(page.getByRole("heading", { name: "Kalender" })).toBeVisible();
+    await page.getByRole("button", { name: /^Periode:/ }).click();
+    await page
+      .getByRole("dialog", { name: "Pilih periode" })
+      .getByRole("button", { name: "3 bulan" })
+      .click();
+    await expect(page).toHaveURL(/from=\d{4}-\d{2}/);
+    const url = new URL(page.url());
+    const from = url.searchParams.get("from")!;
+    const to = url.searchParams.get("to")!;
 
-      await page.getByRole("link", { name: /Bulan sebelumnya/ }).click();
-      await expect(page).toHaveURL(/month=\d{4}-\d{2}/);
-      await expect(description).not.toHaveText(current);
+    const res = await page.request.get(
+      `/api/me/overview?program=${PROGRAM_SLUG}&from=${from}&to=${to}`,
+    );
+    expect(res.ok()).toBe(true);
+    const api = (await res.json()) as Overview & {
+      period: { months: number; perMonth: Array<{ stats: Overview["stats"] }> };
+    };
+    const months = monthsBetween(from, to);
+    expect(api.period.months).toBe(months.length);
+    expect(months.length).toBeGreaterThan(1);
+    const sum = (key: "jamaah" | "effectiveDays") =>
+      api.period.perMonth.reduce((n, m) => n + m.stats[key], 0);
+    expect(api.stats.jamaah).toBe(sum("jamaah"));
+    expect(api.stats.effectiveDays).toBe(sum("effectiveDays"));
 
-      await page.getByRole("link", { name: /Bulan berikutnya/ }).click();
-      await expect(description).toHaveText(current);
-    });
-  }
+    const summary = page.getByRole("region", { name: "Ringkasan periode" });
+    await expect(
+      summary.getByRole("img", { name: `Persentase berjamaah: ${api.stats.percentage}%` }),
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Per bulan" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Kalender" })).toHaveCount(0);
+
+    await page.getByRole("button", { name: /^Periode:/ }).click();
+    await page
+      .getByRole("dialog", { name: "Pilih periode" })
+      .getByRole("button", { name: "Bulan ini" })
+      .click();
+    await expect(page).not.toHaveURL(/from=/);
+    await expect(page.getByRole("heading", { name: "Kalender" })).toBeVisible();
+  });
+
+  // Same-route query navigations (period switch) must update the page without a full reload.
+  test("riwayat: beberapa bulan dikelompokkan per bulan, lalu kembali satu bulan", async ({
+    page,
+  }) => {
+    await page.goto(`/dashboard/history?program=${PROGRAM_SLUG}`);
+    const description = page.getByRole("button", { name: /^Periode:/ });
+    await expect(description).toBeVisible();
+    const current = await description.innerText();
+
+    await page.getByRole("button", { name: /^Periode:/ }).click();
+    await page
+      .getByRole("dialog", { name: "Pilih periode" })
+      .getByRole("button", { name: "3 bulan" })
+      .click();
+    await expect(page).toHaveURL(/from=\d{4}-\d{2}/);
+    await expect(description).not.toHaveText(current);
+    const url = new URL(page.url());
+    const res = await page.request.get(
+      `/api/me/overview?program=${PROGRAM_SLUG}&from=${url.searchParams.get("from")}&to=${url.searchParams.get("to")}`,
+    );
+    expect(res.ok()).toBe(true);
+    const { stats } = (await res.json()) as Overview;
+    const listed = stats.days.filter((d) => LISTED.has(d.state));
+    await expect(page.getByRole("main").locator("ul.card > li")).toHaveCount(listed.length);
+    const months = new Set(listed.map((d) => d.date.slice(0, 7)));
+    for (const month of months) {
+      await expect(page.getByRole("region", { name: formatMonth(month) })).toBeVisible();
+    }
+    expect(months.size).toBeGreaterThan(1);
+
+    await page.getByRole("button", { name: /^Periode:/ }).click();
+    await page
+      .getByRole("dialog", { name: "Pilih periode" })
+      .getByRole("button", { name: "Bulan ini" })
+      .click();
+    await expect(page).not.toHaveURL(/from=/);
+    await expect(description).toHaveText(current);
+  });
 });
 
 test.describe("Anggota — saling mengingatkan", () => {

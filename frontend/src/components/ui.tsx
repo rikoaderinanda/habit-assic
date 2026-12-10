@@ -31,6 +31,8 @@ const SIZES = {
   md: "h-10 px-4 text-sm",
   lg: "h-12 px-5 text-base",
   icon: "size-10",
+  /** Icon-only on phones (matches a 44px field), labelled from sm up. */
+  field: "size-11 sm:w-auto sm:px-4 text-sm",
 } as const;
 
 export type ButtonStyle = { variant?: keyof typeof VARIANTS; size?: keyof typeof SIZES };

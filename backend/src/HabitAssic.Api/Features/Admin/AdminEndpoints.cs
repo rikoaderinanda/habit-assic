@@ -44,19 +44,40 @@ public static class AdminEndpoints
         r.Percentage,
     };
 
+    /// <summary>
+    /// The selected period — one month (?month=, default current) or a range (?from=&amp;to=, at most 12 months):
+    /// summary, participation (per day for one month, per month for a range), best and lowest members.
+    /// A period ending in the current month also gets today's numbers (Shalat) or the latest session (Tadarus).
+    /// </summary>
     private static async Task<IResult> GetDashboardAsync(
-        string? program, GroupScope scope, ProgramQueries programs, AppDbContext db, IAppClock clock, MonitoringService monitoring)
+        string? program, string? month, string? from, string? to,
+        GroupScope scope, ProgramQueries programs, AppDbContext db, IAppClock clock, MonitoringService monitoring)
     {
-        var view = await AdminView.ResolveAsync(await scope.GetAsync(), program, null, programs, db, clock);
+        var view = await AdminView.ResolveAsync(await scope.GetAsync(), program, to ?? month, programs, db, clock);
         if (view.Program is not { } selected)
             return Results.Ok(new { Group = view.GroupDto, Programs = view.ProgramDtos, Program = (ProgramDto?)null, view.View });
 
         var today = view.View.Today;
         var isTadarus = selected.Kind == ProgramKind.Tadarus;
-        var currentMonth = view.View.MaxMonth;
-        var monthRows = await monitoring.RowsAsync(selected, currentMonth, today);
-        var lowest = Monitoring.Sort(monthRows.Where(r => r.EffectiveDays > 0), SortKey.Percentage, descending: false).Take(5);
-        var average = monthRows.Count > 0 ? DateRules.RoundHalfUp(monthRows.Average(r => r.Percentage)) : 0;
+        var selectedMonth = view.View.Month; // the period's last month
+        var months = MonthRef.Period(to is null ? null : from, selectedMonth, view.View.MinMonth);
+        var first = months[0];
+
+        var isCurrent = selectedMonth == view.View.MaxMonth;
+        var perMonth = new List<IReadOnlyList<MonitoringRow>>();
+        foreach (var m in months) perMonth.Add(await monitoring.RowsAsync(selected, m, today));
+        var monthRows = perMonth.Count == 1 ? perMonth[0].ToList() : Monitoring.Combine(perMonth);
+        var counted = monthRows.Where(r => r.EffectiveDays > 0).ToList();
+
+        // One month: a bar per day. Several: a bar per month.
+        var trend = new List<DailyPoint>();
+        if (months.Count == 1) trend = await monitoring.MonthTrendAsync(selected, selectedMonth, today);
+        else
+            foreach (var m in months)
+                trend.Add(Monitoring.SumMonth(m, await monitoring.MonthTrendAsync(selected, m, today)));
+        var lowest = Monitoring.Sort(counted, SortKey.Percentage, descending: false).Take(5);
+        var best = Monitoring.Sort(counted.Where(r => r.Percentage > 0), SortKey.Percentage, descending: true).Take(3);
+        var average = counted.Count > 0 ? DateRules.RoundHalfUp(counted.Average(r => r.Percentage)) : 0;
 
         return Results.Ok(new
         {
@@ -64,27 +85,40 @@ public static class AdminEndpoints
             Programs = view.ProgramDtos,
             Program = ProgramDto.From(selected),
             view.View,
-            Today = isTadarus ? null : await monitoring.TodayAsync(selected, today),
-            Tadarus = isTadarus ? await monitoring.TadarusAsync(selected, today) : null,
-            Month = currentMonth,
+            Today = isCurrent && !isTadarus ? await monitoring.TodayAsync(selected, today) : null,
+            Tadarus = isCurrent && isTadarus ? await monitoring.TadarusAsync(selected, today) : null,
+            Month = selectedMonth,
+            Period = new { From = first, To = selectedMonth, Months = months.Count },
+            Summary = new
+            {
+                Members = counted.Count,
+                Jamaah = counted.Sum(r => r.Jamaah),
+                Sendiri = counted.Sum(r => r.Sendiri),
+                Hadir = counted.Sum(r => r.Hadir),
+                Missed = counted.Sum(r => r.Missed),
+                Ayat = counted.Sum(r => r.Ayat),
+                EffectiveDays = counted.Sum(r => r.EffectiveDays),
+            },
+            MonthTrend = trend,
+            TrendBy = months.Count == 1 ? "day" : "month",
+            Best = best.Select(r => RowDto(r, clock)),
             Lowest = lowest.Select(r => RowDto(r, clock)),
             Average = average,
         });
     }
 
     private static async Task<IResult> GetMembersAsync(
-        string? program, string? month, string? q, string? sort, string? dir, string? page, string? status,
+        string? program, string? month, string? from, string? to, string? q, string? sort, string? dir, string? page, string? status,
         GroupScope scope, ProgramQueries programs, AppDbContext db, IAppClock clock, MonitoringService monitoring)
     {
-        var view = await AdminView.ResolveAsync(await scope.GetAsync(), program, month, programs, db, clock);
+        var view = await AdminView.ResolveAsync(await scope.GetAsync(), program, to ?? month, programs, db, clock);
         var query = MonitoringQuery.Parse(q, sort, dir, page, status);
         var normalized = new { query.Q, Sort = query.SortCode, Dir = query.DirCode, Status = query.StatusCode };
         if (view.Program is not { } selected)
             return Results.Ok(new { Group = view.GroupDto, Programs = view.ProgramDtos, Program = (ProgramDto?)null, view.View, Query = normalized });
 
-        var rows = Monitoring.Sort(
-            await monitoring.RowsAsync(selected, view.View.Month, view.View.Today, query.Q, query.Active),
-            query.Sort, query.Descending);
+        var months = MonthRef.Period(to is null ? null : from, view.View.Month, view.View.MinMonth);
+        var rows = Monitoring.Sort(await PeriodRowsAsync(monitoring, selected, months, view.View.Today, query), query.Sort, query.Descending);
         var (items, current, pageCount, total) = Monitoring.Paginate(rows, query.Page);
 
         return Results.Ok(new
@@ -94,12 +128,22 @@ public static class AdminEndpoints
             Program = ProgramDto.From(selected),
             view.View,
             Query = normalized,
+            Period = new { From = months[0], To = months[^1], Months = months.Count },
             Rows = items.Select(r => RowDto(r, clock)),
             Page = current,
             PageCount = pageCount,
             Total = total,
             PageSize = Monitoring.PageSize,
         });
+    }
+
+    /// <summary>Monitoring rows for every month of a period, summed per member (one month: as is).</summary>
+    private static async Task<List<MonitoringRow>> PeriodRowsAsync(
+        MonitoringService monitoring, HabitProgram program, IReadOnlyList<MonthRef> months, DateOnly today, MonitoringQuery query)
+    {
+        var perMonth = new List<IReadOnlyList<MonitoringRow>>();
+        foreach (var m in months) perMonth.Add(await monitoring.RowsAsync(program, m, today, query.Q, query.Active));
+        return perMonth.Count == 1 ? perMonth[0].ToList() : Monitoring.Combine(perMonth);
     }
 
     /// <summary>A member's month in one of their group's programs. ADMIN: members of their group only (else 404).</summary>
@@ -232,7 +276,7 @@ public static class AdminEndpoints
 
     /// <summary>GET /api/admin/export?program=&amp;month=&amp;q=&amp;status=&amp;sort=&amp;dir= → the group's monitoring table as CSV.</summary>
     private static async Task<IResult> ExportAsync(
-        string? program, string? month, string? q, string? sort, string? dir, string? status,
+        string? program, string? month, string? from, string? to, string? q, string? sort, string? dir, string? status,
         CurrentUser current, GroupScope scope, ProgramQueries programs, IAppClock clock, MonitoringService monitoring, AuditLogger audit)
     {
         var group = await scope.GetAsync();
@@ -242,9 +286,11 @@ public static class AdminEndpoints
         if (group is null || selected is null) return ApiError.NotFound("Program tidak ditemukan.", "PROGRAM_NOT_FOUND");
 
         var today = clock.Today;
-        var resolved = MonthRef.Resolve(month, MonthRef.Of(today));
+        var resolved = MonthRef.Resolve(to ?? month, MonthRef.Of(today));
+        var months = MonthRef.Period(to is null ? null : from, resolved);
+        var periodKey = months.Count == 1 ? resolved.Key : $"{months[0].Key}_{resolved.Key}";
         var query = MonitoringQuery.Parse(q, sort, dir, null, status);
-        var rows = Monitoring.Sort(await monitoring.RowsAsync(selected, resolved, today, query.Q, query.Active), query.Sort, query.Descending);
+        var rows = Monitoring.Sort(await PeriodRowsAsync(monitoring, selected, months, today, query), query.Sort, query.Descending);
 
         var csv = selected.Kind == ProgramKind.Tadarus
             ? Csv.Build(rows.Select(r => new object?[] { r.Member.Name ?? "", r.Member.Email, r.Hadir, r.Missed, r.EffectiveDays, r.Ayat, r.Percentage })
@@ -252,8 +298,8 @@ public static class AdminEndpoints
             : Csv.Build(rows.Select(r => new object?[] { r.Member.Name ?? "", r.Member.Email, r.Jamaah, r.Sendiri, r.Missed, r.TotalInput, r.EffectiveDays, r.Percentage })
                 .Prepend(["Nama", "Email", "Jumlah Jamaah", "Jumlah Sendiri", "Belum Isi", "Total Input", "Hari Terhitung", "Persentase (%)"]));
 
-        await audit.LogAsync(LogAction.ExportCsv, current.Required.Id, new { groupId = group.Id, program = selected.Slug, month = resolved.Key, rows = rows.Count });
+        await audit.LogAsync(LogAction.ExportCsv, current.Required.Id, new { groupId = group.Id, program = selected.Slug, month = periodKey, rows = rows.Count });
 
-        return Results.File(System.Text.Encoding.UTF8.GetBytes(csv), "text/csv; charset=utf-8", $"{selected.Slug}-{resolved.Key}.csv");
+        return Results.File(System.Text.Encoding.UTF8.GetBytes(csv), "text/csv; charset=utf-8", $"{selected.Slug}-{periodKey}.csv");
     }
 }

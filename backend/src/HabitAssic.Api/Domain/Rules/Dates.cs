@@ -55,6 +55,24 @@ public readonly partial record struct MonthRef(int Year, int Month) : IComparabl
         return parsed.Value;
     }
 
+    /// <summary>Longest period a page sums (a year).</summary>
+    public const int MaxPeriodMonths = 12;
+
+    /// <summary>
+    /// The months of a period ending at <paramref name="last"/>, oldest first: from "?from=YYYY-MM" (clamped to
+    /// <paramref name="min"/> and to at most <see cref="MaxPeriodMonths"/>), or only <paramref name="last"/> when
+    /// <paramref name="from"/> is missing, invalid or after it.
+    /// </summary>
+    public static List<MonthRef> Period(string? from, MonthRef last, MonthRef? min = null)
+    {
+        var floor = last.AddMonths(-(MaxPeriodMonths - 1));
+        if (min is { } m && m > floor) floor = m;
+        var first = from is null ? last : Resolve(from, last, floor);
+        var months = new List<MonthRef>();
+        for (var month = first; month.CompareTo(last) <= 0; month = month.AddMonths(1)) months.Add(month);
+        return months;
+    }
+
     [GeneratedRegex(@"^(\d{4})-(\d{2})$")]
     private static partial Regex MonthKeyPattern();
 }

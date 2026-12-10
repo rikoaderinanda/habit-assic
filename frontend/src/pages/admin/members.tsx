@@ -13,11 +13,12 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
-import { MonthSwitcher, ProgramTabs, QueryError, useSearchWith } from "@/components/domain";
+import { QueryError, useSearchWith } from "@/components/domain";
+import { PeriodHeader } from "@/components/period-picker";
 import { PageSkeleton } from "@/components/shell";
 import { Avatar, Badge, EmptyState, LinkButton, PageHeader, buttonClass } from "@/components/ui";
 import { api, withQuery } from "@/lib/api";
-import { formatMonth, number } from "@/lib/date";
+import { number } from "@/lib/date";
 import { cn, displayName } from "@/lib/labels";
 import type { MembersResponse, MonitoringRow, SortKey } from "@/lib/types";
 
@@ -27,6 +28,8 @@ export default function AdminMembersPage() {
   const filters = {
     program: get("program"),
     month: get("month"),
+    from: get("from"),
+    to: get("to"),
     q: get("q"),
     sort: get("sort"),
     dir: get("dir"),
@@ -58,9 +61,13 @@ export default function AdminMembersPage() {
 
   const { query: q, view, rows = [], page = 1, pageCount = 1, total = 0, pageSize = 20 } = data;
   const isTadarus = data.program.kind === "TADARUS";
+  const period = data.period ?? { from: view.month, to: view.month, months: 1 };
+  const isRange = period.months > 1;
   const exportHref = withQuery("/api/admin/export", {
     program: data.program.slug,
-    month: view.month,
+    month: isRange ? undefined : view.month,
+    from: isRange ? period.from : undefined,
+    to: isRange ? period.to : undefined,
     q: q.q,
     sort: q.sort,
     dir: q.dir,
@@ -71,18 +78,20 @@ export default function AdminMembersPage() {
     <div
       className={query.isPlaceholderData ? "opacity-60 transition-opacity" : "transition-opacity"}
     >
-      <PageHeader
+      <PeriodHeader
         title="Monitoring Anggota"
-        description={`${data.program.name} · ${formatMonth(view.month)}`}
-        actions={<MonthSwitcher view={view} />}
+        period={period}
+        view={view}
+        programs={data.programs}
+        selected={data.program.slug}
       />
-      <ProgramTabs programs={data.programs} selected={data.program.slug} />
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      {/* One row on every width: search grows, status + CSV stay compact (CSV is icon-only on phones). */}
+      <div className="mb-4 flex items-center gap-2">
         <MemberSearch key={q.q} defaultValue={q.q} />
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <div
-            className="flex rounded-xl bg-surface-2 p-1 text-sm"
+            className="flex h-11 items-center rounded-xl bg-surface-2 p-1 text-sm"
             role="group"
             aria-label="Status anggota"
           >
@@ -97,7 +106,7 @@ export default function AdminMembersPage() {
                 to={searchWith({ status: value === "active" ? undefined : value, page: undefined })}
                 aria-current={q.status === value ? "true" : undefined}
                 className={cn(
-                  "rounded-lg px-3 py-1.5 font-medium transition-colors",
+                  "flex h-full items-center rounded-lg px-2.5 font-medium transition-colors sm:px-3",
                   q.status === value ? "bg-surface shadow-xs" : "text-muted hover:text-text",
                 )}
               >
@@ -105,9 +114,15 @@ export default function AdminMembersPage() {
               </Link>
             ))}
           </div>
-          <a href={exportHref} download className={buttonClass({ variant: "secondary" })}>
+          <a
+            href={exportHref}
+            download
+            aria-label="Export CSV"
+            title="Export CSV"
+            className={buttonClass({ variant: "secondary", size: "field" })}
+          >
             <Download aria-hidden />
-            <span className="hidden sm:inline">Export</span> CSV
+            <span className="hidden sm:inline">CSV</span>
           </a>
         </div>
       </div>
@@ -166,7 +181,7 @@ function MemberSearch({ defaultValue }: { defaultValue: string }) {
   }, [value, defaultValue, navigate]);
 
   return (
-    <div className="relative w-full sm:w-72">
+    <div className="relative min-w-0 flex-1 sm:max-w-72">
       <Search
         className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted"
         aria-hidden
@@ -175,7 +190,7 @@ function MemberSearch({ defaultValue }: { defaultValue: string }) {
         type="search"
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        placeholder="Cari nama atau email…"
+        placeholder="Cari…"
         aria-label="Cari anggota"
         maxLength={100}
         className="field-input pl-9"

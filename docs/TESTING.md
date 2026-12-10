@@ -6,11 +6,11 @@
 
 | Lapisan | Tools | Jumlah | Hasil |
 |---|---|---|---|
-| Unit backend (aturan bisnis + connection string + kode undangan) | xUnit | 72 test · 6 file | ✅ 72/72 |
+| Unit backend (aturan bisnis + connection string + kode undangan) | xUnit | 77 test · 6 file | ✅ 77/77 |
 | Pemetaan EF Core ↔ skema DB | xUnit, opt-in `HABIT_DB_TESTS=1` | 1 test | ✅ terhadap salinan data produksi yang sudah dimigrasi ke grup (Desember 2026, PostgreSQL 17 lokal) |
 | Unit frontend | Vitest | 8 test · 1 file | ✅ 8/8 |
 | Statis | TypeScript strict, Prettier, .NET `TreatWarningsAsErrors` | — | ✅ bersih |
-| End-to-end | Playwright + axe-core, API .NET nyata (mode Production) + SPA build + PostgreSQL 17 lokal | 71 skenario × 2 viewport (desktop 1280 · mobile 390) | ✅ 126 lolos · 16 sengaja dilewati di mobile (Desember 2026, fitur grup) |
+| End-to-end | Playwright + axe-core, API .NET nyata (mode Production) + SPA build + PostgreSQL 17 lokal | 74 skenario × 2 viewport (desktop 1280 · mobile 390) | ✅ 132 lolos · 16 sengaja dilewati di mobile (Desember 2026, fitur grup) |
 
 Test unit backend adalah port dari test unit stack lama: statistik bulanan (contoh brief 30 hari · 25/4/1 · **83%**),
 anggota baru, periode program, streak, jadwal mingguan, mushaf/khatam, monitoring (search/sort/filter/halaman),

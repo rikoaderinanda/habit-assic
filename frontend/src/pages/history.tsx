@@ -1,12 +1,7 @@
 import { History, Inbox } from "lucide-react";
 
-import {
-  HistoryList,
-  MonthSwitcher,
-  ProgramTabs,
-  QueryError,
-  historyDays,
-} from "@/components/domain";
+import { HistoryList, QueryError, historyDays } from "@/components/domain";
+import { PeriodHeader } from "@/components/period-picker";
 import { PageSkeleton } from "@/components/shell";
 import { EmptyState, PageHeader } from "@/components/ui";
 import { formatMonth, number } from "@/lib/date";
@@ -33,7 +28,13 @@ export default function HistoryPage() {
     );
   }
 
+  const period = query.data.period ?? { from: view.month, to: view.month, months: 1 };
+  const isRange = period.months > 1;
   const days = historyDays(stats);
+  // A range lists its days newest first, under one heading per month.
+  const byMonth = new Map<string, typeof days>();
+  for (const day of days)
+    byMonth.set(day.date.slice(0, 7), [...(byMonth.get(day.date.slice(0, 7)) ?? []), day]);
   const strong = (n: number | string) => (
     <span className="font-semibold text-text tabular-nums">{n}</span>
   );
@@ -42,18 +43,19 @@ export default function HistoryPage() {
     <div
       className={query.isPlaceholderData ? "opacity-60 transition-opacity" : "transition-opacity"}
     >
-      <PageHeader
+      <PeriodHeader
         title="Riwayat"
-        description={`${program.name} · ${formatMonth(view.month)}`}
-        actions={<MonthSwitcher view={view} />}
+        period={period}
+        view={view}
+        programs={programs}
+        selected={program.slug}
       />
-      <ProgramTabs programs={programs} selected={program.slug} />
 
       {days.length === 0 ? (
         <EmptyState
           icon={History}
           title="Belum ada riwayat"
-          description="Belum ada hari yang terhitung pada bulan ini."
+          description={`Belum ada hari yang terhitung pada ${isRange ? "periode" : "bulan"} ini.`}
         />
       ) : (
         <>
@@ -70,7 +72,18 @@ export default function HistoryPage() {
               </>
             )}
           </p>
-          <HistoryList days={days} />
+          {isRange ? (
+            <div className="space-y-5">
+              {[...byMonth].map(([month, monthDays]) => (
+                <section key={month} aria-label={formatMonth(month)}>
+                  <h2 className="mb-2 text-sm font-semibold text-muted">{formatMonth(month)}</h2>
+                  <HistoryList days={monthDays} />
+                </section>
+              ))}
+            </div>
+          ) : (
+            <HistoryList days={days} />
+          )}
         </>
       )}
     </div>

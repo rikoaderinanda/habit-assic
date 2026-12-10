@@ -68,6 +68,25 @@ public sealed class MonitoringService(AppDbContext db, IAppClock clock)
             month, today, program.Window, clock);
     }
 
+    /// <summary>
+    /// Participation per day of <paramref name="month"/> (up to today for the current month). Days outside the
+    /// program's window or schedule have Members = 0.
+    /// </summary>
+    public async Task<List<DailyPoint>> MonthTrendAsync(HabitProgram program, MonthRef month, DateOnly today)
+    {
+        var last = month.LastDay < today ? month.LastDay : today;
+        if (last < month.FirstDay) return [];
+        var members = await MembersAsync(program.GroupId, active: true);
+        var activities = (await db.Activities.AsNoTracking()
+            .Where(a => a.ProgramId == program.Id && a.Date >= month.FirstDay && a.Date <= last
+                && a.User!.IsActive && a.User.GroupId == program.GroupId && a.User.Role == Role.User)
+            .Select(a => new { a.UserId, a.Date, a.Status })
+            .ToListAsync())
+            .Select(a => new MemberActivity(a.UserId, a.Date, a.Status, null));
+        var days = last.DayNumber - month.FirstDay.DayNumber + 1;
+        return Monitoring.DailyParticipation(last, days, members, activities, program.Window, clock);
+    }
+
     /// <summary>Admin dashboard for Shalat: today's numbers + the last 14 days.</summary>
     public async Task<TodayOverview> TodayAsync(HabitProgram program, DateOnly today)
     {

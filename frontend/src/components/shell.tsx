@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   LogOut,
   Monitor,
+  Sparkles,
   Moon,
   ShieldCheck,
   Sun,
@@ -299,6 +300,7 @@ function GroupPicker({ ownGroup }: { ownGroup: Group | null }) {
 }
 
 const THEMES: Array<{ value: ThemeChoice; label: string; icon: LucideIcon }> = [
+  { value: "modern", label: "Modern", icon: Sparkles },
   { value: "system", label: "Sistem", icon: Monitor },
   { value: "light", label: "Terang", icon: Sun },
   { value: "dark", label: "Gelap", icon: Moon },
@@ -387,7 +389,7 @@ function UserMenu({
           <div className="my-2 border-t" />
           <p className="px-2 pb-1.5 text-xs font-medium text-muted">Tema</p>
           <div
-            className="grid grid-cols-3 gap-1 rounded-xl bg-surface-2 p-1"
+            className="grid grid-cols-4 gap-1 rounded-xl bg-surface-2 p-1"
             role="radiogroup"
             aria-label="Tema"
           >

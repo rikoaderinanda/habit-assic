@@ -101,6 +101,21 @@ public static class AttendanceStats
     }
 
     /// <summary>
+    /// Several months as one: counts summed, days concatenated, percentage recomputed on the summed days
+    /// (not an average of monthly percentages). Month is the last one.
+    /// </summary>
+    public static MonthlyStats Combine(IReadOnlyList<MonthlyStats> months)
+    {
+        if (months.Count == 1) return months[0];
+        var jamaah = months.Sum(m => m.Jamaah);
+        var hadir = months.Sum(m => m.Hadir);
+        var effective = months.Sum(m => m.EffectiveDays);
+        return new MonthlyStats(months[^1].Month, months.Sum(m => m.DaysInMonth), effective, jamaah,
+            months.Sum(m => m.Sendiri), hadir, months.Sum(m => m.Missed), PercentageOf(jamaah + hadir, effective),
+            months.SelectMany(m => m.Days).ToList());
+    }
+
+    /// <summary>
     /// Consecutive JAMAAH days ending today — or yesterday while today is unreported, so the streak
     /// doesn't "break" at dawn before the member reports (BR-12).
     /// </summary>
