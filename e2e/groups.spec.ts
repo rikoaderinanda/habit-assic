@@ -158,14 +158,22 @@ test.describe.serial("Grup — super user", () => {
     const name = `${run.tag} Grup ${testInfo.project.name}`;
     await page.goto("/admin/members");
     const picker = page.getByRole("combobox", { name: "Pilih grup yang dikelola" });
-    await expect(picker).toHaveValue(run.group.id); // own group first
+    await expect(picker).toContainText(run.group.name); // own group first
 
-    await picker.selectOption({ label: name });
+    await picker.click();
+    await page.getByRole("option", { name: new RegExp(name) }).click();
+    await expect(picker).toContainText(name);
     // The new group's only member is the loner placed there in the previous test.
     await expect(page.locator("a:visible", { hasText: `Baru ${run.tag}` }).first()).toBeVisible();
     await expect(page.locator("a:visible", { hasText: `Anggota ${run.tag}` })).toHaveCount(0);
 
-    await picker.selectOption({ value: run.group.id });
+    // Keyboard: open, move to the own group (listed first, oldest) and pick it.
+    await picker.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("listbox", { name: "Grup" })).toBeVisible();
+    await page.getByRole("option", { name: new RegExp(run.group.name) }).hover();
+    await page.keyboard.press("Enter");
+    await expect(picker).toContainText(run.group.name);
     await expect(
       page.locator("a:visible", { hasText: `Anggota ${run.tag}` }).first(),
     ).toBeVisible();

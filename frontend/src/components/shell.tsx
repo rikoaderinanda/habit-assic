@@ -1,6 +1,8 @@
 import {
   BarChart3,
   Building2,
+  Check,
+  ChevronDown,
   ClipboardCheck,
   FolderKanban,
   History,
@@ -16,7 +18,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router";
 
 import { ApiError, api, selectedGroupId, setSelectedGroupId } from "@/lib/api";
@@ -278,24 +280,169 @@ function GroupPicker({ ownGroup }: { ownGroup: Group | null }) {
     });
   };
 
+  return <GroupSelect groups={list} value={current} onChange={change} />;
+}
+
+/**
+ * Select-only combobox (WAI-ARIA pattern) for the managed group: a card-like trigger and a themed list with
+ * each group's size and status. Arrow keys / Home / End move, Enter or Space picks, Escape closes.
+ */
+function GroupSelect({
+  groups,
+  value,
+  onChange,
+}: {
+  groups: AdminGroup[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const ref = useRef<HTMLDivElement>(null);
+  const current = groups.find((g) => g.id === value) ?? groups[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) =>
+      !ref.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("pointerdown", onPointer);
+    return () => document.removeEventListener("pointerdown", onPointer);
+  }, [open]);
+
+  const show = () => {
+    setActive(
+      Math.max(
+        0,
+        groups.findIndex((g) => g.id === value),
+      ),
+    );
+    setOpen(true);
+  };
+  const pick = (id: string) => {
+    setOpen(false);
+    if (id !== value) onChange(id);
+  };
+
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (!open) {
+      if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) {
+        e.preventDefault();
+        show();
+      }
+      return;
+    }
+    const last = groups.length - 1;
+    const moves: Record<string, number> = {
+      ArrowDown: Math.min(active + 1, last),
+      ArrowUp: Math.max(active - 1, 0),
+      Home: 0,
+      End: last,
+    };
+    if (e.key in moves) {
+      e.preventDefault();
+      setActive(moves[e.key]);
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      pick(groups[active].id);
+    } else if (e.key === "Escape" || e.key === "Tab") {
+      setOpen(false);
+    }
+  };
+
   return (
-    <label className="mb-5 flex items-center gap-2.5 rounded-xl border bg-surface px-3 py-2 text-sm">
-      <Building2 className="size-4 shrink-0 text-primary" aria-hidden />
-      <span className="shrink-0 font-medium text-muted">Grup</span>
-      <select
+    <div ref={ref} className="relative mb-5">
+      <button
+        type="button"
+        role="combobox"
         aria-label="Pilih grup yang dikelola"
-        className="min-w-0 flex-1 bg-transparent font-semibold outline-none"
-        value={current}
-        onChange={(e) => change(e.target.value)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls="group-listbox"
+        aria-activedescendant={open ? `group-option-${groups[active].id}` : undefined}
+        onClick={() => (open ? setOpen(false) : show())}
+        onKeyDown={onKeyDown}
+        className={cn(
+          "card flex h-11 w-full items-center gap-2.5 px-2 text-left transition-shadow hover:shadow-md",
+          open && "ring-2 ring-ring/40",
+        )}
       >
-        {list.map((g) => (
-          <option key={g.id} value={g.id}>
-            {g.name}
-            {g.isActive ? "" : " (nonaktif)"}
-          </option>
-        ))}
-      </select>
-    </label>
+        <GroupMark name={current.name} small />
+        <span className="shrink-0 text-xs font-medium text-muted">Grup</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{current.name}</span>
+        <ChevronDown
+          className={cn("size-4 shrink-0 text-muted transition-transform", open && "rotate-180")}
+          aria-hidden
+        />
+      </button>
+
+      {open && (
+        <ul
+          id="group-listbox"
+          role="listbox"
+          aria-label="Grup"
+          className="animate-fade-up absolute inset-x-0 top-full z-40 mt-2 max-h-80 overflow-y-auto rounded-2xl border bg-surface p-1.5 shadow-xl"
+        >
+          {groups.map((g, i) => {
+            const selected = g.id === value;
+            return (
+              <li
+                key={g.id}
+                id={`group-option-${g.id}`}
+                role="option"
+                aria-selected={selected}
+                onPointerEnter={() => setActive(i)}
+                onClick={() => pick(g.id)}
+                className={cn(
+                  "flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2",
+                  i === active && "bg-surface-2",
+                  !g.isActive && "opacity-70",
+                )}
+              >
+                <GroupMark name={g.name} muted={!g.isActive} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2">
+                    <span className="truncate text-sm font-medium">{g.name}</span>
+                    {!g.isActive && (
+                      <span className="shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted">
+                        Nonaktif
+                      </span>
+                    )}
+                  </span>
+                  <span className="block text-xs text-muted">
+                    {g.memberCount} anggota · {g.programCount} program
+                  </span>
+                </span>
+                {selected && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** The group's initial on a soft tile. */
+function GroupMark({
+  name,
+  muted = false,
+  small = false,
+}: {
+  name: string;
+  muted?: boolean;
+  small?: boolean;
+}) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "flex shrink-0 items-center justify-center font-semibold",
+        small ? "size-7 rounded-lg text-xs" : "size-9 rounded-xl text-sm",
+        muted ? "bg-surface-2 text-muted" : "bg-primary-soft text-primary-soft-fg",
+      )}
+    >
+      {name.trim().charAt(0).toUpperCase() || <Building2 className="size-4" />}
+    </span>
   );
 }
 
