@@ -225,6 +225,9 @@ public static class ConnectionStrings
                 case "sslmode":
                     if (Enum.TryParse<SslMode>(val.Replace("-", ""), true, out var ssl)) builder.SslMode = ssl;
                     break;
+                case "channel_binding":
+                    if (Enum.TryParse<ChannelBinding>(val, true, out var binding)) builder.ChannelBinding = binding;
+                    break;
             }
         }
 
@@ -235,11 +238,27 @@ public static class ConnectionStrings
     }
 
     /// <summary>
+    /// Neon: TLS is mandatory, and the "-pooler" endpoint is PgBouncer in transaction mode (same rules as
+    /// Supabase's "pgbouncer=true"). Applied to URLs and plain connection strings alike.
+    /// </summary>
+    private static void ApplyHostRules(NpgsqlConnectionStringBuilder builder)
+    {
+        if (builder.Host is not { } host || !host.EndsWith(".neon.tech", StringComparison.OrdinalIgnoreCase)) return;
+        if (builder.SslMode is SslMode.Disable or SslMode.Allow or SslMode.Prefer) builder.SslMode = SslMode.Require;
+        if (host.Split('.')[0].EndsWith("-pooler", StringComparison.OrdinalIgnoreCase))
+        {
+            builder.NoResetOnClose = true;
+            builder.MaxAutoPrepare = 0;
+        }
+    }
+
+    /// <summary>
     /// Kerberos/GSS is never used (password auth over TLS). Npgsql would otherwise probe for libgssapi on every
     /// connection and log "Cannot load library libgssapi_krb5.so.2" in the container. Kept if set explicitly.
     /// </summary>
     private static string WithoutGss(NpgsqlConnectionStringBuilder builder, string original)
     {
+        ApplyHostRules(builder);
         if (original.Contains("gss", StringComparison.OrdinalIgnoreCase)) return builder.ConnectionString;
         builder.GssEncryptionMode = GssEncryptionMode.Disable;
         return builder.ConnectionString;

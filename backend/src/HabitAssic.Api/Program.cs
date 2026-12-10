@@ -19,12 +19,13 @@ if (args is ["migrate", ..])
     // From a checkout, the root .env is read like the Prisma CLI does (real environment variables win).
     DotEnv.LoadNearest(Directory.GetCurrentDirectory());
     // A direct/session connection: the advisory lock needs one (a transaction pooler would break it).
-    var url = new[] { "DIRECT_URL", "DATABASE_URL" }.Select(Environment.GetEnvironmentVariable)
+    // DATABASE_URL_UNPOOLED is what `neon env pull` / `neon deploy` write next to the pooled DATABASE_URL.
+    var url = new[] { "DATABASE_URL_UNPOOLED", "DIRECT_URL", "DATABASE_URL" }.Select(Environment.GetEnvironmentVariable)
         .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
     var databaseDirectory = Migrator.FindDatabaseDirectory();
     if (url is null || databaseDirectory is null)
     {
-        Console.Error.WriteLine(url is null ? "DATABASE_URL (or DIRECT_URL) is required." : "database/migrations not found.");
+        Console.Error.WriteLine(url is null ? "DATABASE_URL (or DATABASE_URL_UNPOOLED / DIRECT_URL) is required." : "database/migrations not found.");
         return 1;
     }
     try

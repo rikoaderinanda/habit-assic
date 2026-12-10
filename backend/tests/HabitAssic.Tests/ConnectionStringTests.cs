@@ -10,7 +10,7 @@ public class ConnectionStringTests
     private static NpgsqlConnectionStringBuilder Parse(string value) => new(ConnectionStrings.ToNpgsql(value));
 
     [Fact]
-    public void Neon_url_keeps_tls_required_and_ignores_unknown_options()
+    public void Neon_url_keeps_tls_and_channel_binding_required()
     {
         var b = Parse("postgresql://habit_owner:p%40ss@ep-cool-1.ap-southeast-1.aws.neon.tech/habit_assic?sslmode=require&channel_binding=require");
         Assert.Equal("ep-cool-1.ap-southeast-1.aws.neon.tech", b.Host);
@@ -18,6 +18,20 @@ public class ConnectionStringTests
         Assert.Equal("habit_assic", b.Database);
         Assert.Equal("habit_owner", b.Username);
         Assert.Equal("p@ss", b.Password);
+        Assert.Equal(SslMode.Require, b.SslMode);
+        Assert.Equal(ChannelBinding.Require, b.ChannelBinding);
+        Assert.False(b.NoResetOnClose);
+    }
+
+    [Theory]
+    [InlineData("postgresql://u:p@ep-cool-1-pooler.ap-southeast-1.aws.neon.tech/habit_assic?sslmode=require")]
+    [InlineData("postgresql://u:p@ep-cool-1-pooler.ap-southeast-1.aws.neon.tech/habit_assic")]
+    [InlineData("Host=ep-cool-1-pooler.ap-southeast-1.aws.neon.tech;Database=habit_assic;Username=u;Password=p")]
+    public void Neon_pooler_endpoint_gets_transaction_pooler_rules_and_tls(string value)
+    {
+        var b = Parse(value);
+        Assert.Equal(0, b.MaxAutoPrepare);
+        Assert.True(b.NoResetOnClose);
         Assert.Equal(SslMode.Require, b.SslMode);
     }
 

@@ -24,3 +24,10 @@ backend/src/HabitAssic.Api/keys/
 backend/tests/
 e2e/
 docs/
+
+# Neon CLI + coding-agent files (not needed in the image)
+.neon
+neon.ts
+skills-lock.json
+.claude/
+.mcp.json

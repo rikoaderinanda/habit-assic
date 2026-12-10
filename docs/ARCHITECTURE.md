@@ -458,8 +458,9 @@ Tanpa Radix/shadcn/Recharts: elemen native (`<select>`, `<dialog>`) dan chart CS
 
 | Variable | Wajib | Keterangan |
 |---|---|---|
-| `DATABASE_URL` | ✅ | Target production: Neon koneksi *direct* (`SSL Mode=Require;Maximum Pool Size=5`). Supabase pooler 6543 (`?pgbouncer=true&connection_limit=5`) juga didukung. Format URL `postgresql://…` dikonversi otomatis; connection string Npgsql juga diterima. |
-| `DIRECT_URL` | Migrasi | Koneksi non-pooler untuk migrasi (perintah `migrate` memakainya bila ada, lalu `DATABASE_URL`). Di Neon = `DATABASE_URL`. |
+| `DATABASE_URL` | ✅ | Target production: Neon koneksi *pooled* (host `-pooler`; SSL wajib & aturan PgBouncer diterapkan otomatis). Supabase pooler 6543 (`?pgbouncer=true&connection_limit=5`) juga didukung. Format URL `postgresql://…` dikonversi otomatis; connection string Npgsql juga diterima. |
+| `DATABASE_URL_UNPOOLED` | Migrasi | Koneksi *direct* Neon (nama dari `neon env pull`). Perintah `migrate` memakainya lebih dulu. |
+| `DIRECT_URL` | Migrasi | Koneksi non-pooler untuk Prisma CLI; dipakai `migrate` bila `DATABASE_URL_UNPOOLED` kosong, lalu `DATABASE_URL`. |
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | ✅ | OAuth client Google (alias `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`) |
 | `ADMIN_EMAILS` | ✅ | Daftar email admin awal, dipisah koma |
 | `APP_TIMEZONE` | ⛔ | Default `Asia/Jakarta` |

@@ -76,8 +76,8 @@ Pasang **budget alert** lebih dulu: Google Cloud Console → *Billing → Budget
 |---|---|
 | Project Google Cloud dengan billing + [`gcloud` CLI](https://cloud.google.com/sdk/docs/install) | Cloud Run, Cloud Build, Artifact Registry, Secret Manager |
 | OAuth client Google yang sudah dipakai sekarang | Login (client id & secret yang sama, redirect URI ditambah) |
-| [Neon](https://neon.tech) | PostgreSQL |
-| Docker (laptop) | `pg_dump`/`psql` versi 17 untuk pemindahan data (§13) |
+| [Neon](https://neon.tech) + CLI `neon` (`npm i -g neon`) | PostgreSQL |
+| Docker (laptop) | `pg_dump`/`psql` versi 18 untuk pemindahan data (§13) |
 
 Nilai yang dipakai di bawah (sesuaikan):
 
@@ -91,19 +91,29 @@ SA=habit-run@$PROJECT.iam.gserviceaccount.com
 
 ## 3. Database: Neon
 
-1. **New project** → region **AWS Asia Pacific (Singapore)**, PostgreSQL **17**, database `habit_assic`.
-2. Ambil koneksi **direct** (bukan *pooled*): aplikasi punya connection pool sendiri, dan migrasi butuh sesi biasa
-   (advisory lock, DDL).
-3. Tulis dalam format Npgsql, dengan pool kecil (5 koneksi × maksimal 2 instance):
+Project Neon sudah dibuat dan ditautkan ke repo (10 Desember 2026): project `rough-salad-83643442`, branch
+**`production`**, region **AWS Asia Pacific (Singapore)**, PostgreSQL **18**, database `neondb` (role `neondb_owner`).
+Skema + seed sudah diterapkan dengan perintah `migrate` (4 migrasi). Repo memuat `neon.ts` (policy branch) dan `.neon`
+(link lokal, di-ignore Git).
 
-   ```
-   Host=ep-xxxx.ap-southeast-1.aws.neon.tech;Database=habit_assic;Username=habit_assic_owner;Password=…;SSL Mode=Require;Maximum Pool Size=5
-   ```
+Neon memberi dua koneksi ke database yang sama — keduanya dipakai:
 
-   URL dari Neon (`postgresql://…?sslmode=require`) juga diterima dan dikonversi otomatis.
-4. Biarkan *point-in-time restore* aktif; catat berapa hari riwayat yang disimpan paket Anda (B2).
+| Koneksi | Host | Untuk | Variable |
+|---|---|---|---|
+| **Pooled** | `ep-…-pooler.c-5.ap-southeast-1.aws.neon.tech` | Aplikasi (query biasa) | `DATABASE_URL` |
+| **Direct** | `ep-….c-5.ap-southeast-1.aws.neon.tech` | Migrasi (advisory lock, DDL), `pg_dump`/`psql` | `DATABASE_URL_UNPOOLED` |
 
-Skema **tidak** dibuat manual: Job migrasi (§8) membuatnya dari `database/migrations`.
+Ambil keduanya dengan `neon env pull` (menulis ke `.env`) atau Neon Console → **Connect** (centang/lepas
+*Connection pooling*). Format URL Neon (`postgresql://…?sslmode=require&channel_binding=require`) diterima apa adanya.
+Aplikasi mengenali host Neon: SSL selalu wajib, dan untuk host `-pooler` (PgBouncer mode transaksi) prepared statement
+dimatikan otomatis. Batasi pool per instance dengan menambah `&connection_limit=5` (atau `Maximum Pool Size=5` pada
+format Npgsql).
+
+Biarkan *instant restore* aktif; catat berapa lama riwayat yang disimpan paket Anda (B2).
+
+**Development lokal:** `.env` hasil `neon env pull` menunjuk ke branch `production`. Sebelum ada data asli itu tidak
+masalah; setelah cutover, kerjakan di branch terpisah: `neon checkout dev --create` (otomatis kedaluwarsa 7 hari sesuai
+`neon.ts`). E2E selalu memakai PostgreSQL lokal, tidak pernah Neon.
 
 ## 4. Login Google
 
@@ -125,11 +135,14 @@ gcloud config set project $PROJECT
 gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com \
   secretmanager.googleapis.com
 
-printf '%s' 'Host=ep-…;Database=habit_assic;…;SSL Mode=Require;Maximum Pool Size=5' | gcloud secrets create habit-db --data-file=-
-printf '%s' '<client secret Google>'                                                  | gcloud secrets create habit-google-secret --data-file=-
+printf '%s' 'postgresql://neondb_owner:…@ep-…-pooler.c-5.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&connection_limit=5' \
+  | gcloud secrets create habit-db --data-file=-          # pooled: aplikasi
+printf '%s' 'postgresql://neondb_owner:…@ep-….c-5.ap-southeast-1.aws.neon.tech/neondb?sslmode=require' \
+  | gcloud secrets create habit-db-direct --data-file=-   # direct: Job migrasi
+printf '%s' '<client secret Google>' | gcloud secrets create habit-google-secret --data-file=-
 
 gcloud iam service-accounts create habit-run
-for s in habit-db habit-google-secret; do
+for s in habit-db habit-db-direct habit-google-secret; do
   gcloud secrets add-iam-policy-binding $s --member=serviceAccount:$SA --role=roles/secretmanager.secretAccessor
 done
 ```
@@ -140,7 +153,8 @@ done
 
 | Variable | Nilai production | Sumber |
 |---|---|---|
-| `DATABASE_URL` | Koneksi Neon direct (§3) | secret `habit-db` |
+| `DATABASE_URL` | Koneksi Neon **pooled** (§3) — service | secret `habit-db` |
+| `DATABASE_URL_UNPOOLED` | Koneksi Neon **direct** (§3) — Job migrasi | secret `habit-db-direct` |
 | `AUTH_GOOGLE_SECRET` | Client secret OAuth | secret `habit-google-secret` |
 | `AUTH_GOOGLE_ID` | Client id OAuth (publik) | `deploy/prod.env.yaml` |
 | `ADMIN_EMAILS` | Email Google admin awal, dipisah koma | `deploy/prod.env.yaml` |
@@ -159,7 +173,8 @@ APP_TIMEZONE: Asia/Jakarta
 ```
 
 ```bash
-SECRETS=DATABASE_URL=habit-db:latest,AUTH_GOOGLE_SECRET=habit-google-secret:latest
+SECRETS=DATABASE_URL=habit-db:latest,AUTH_GOOGLE_SECRET=habit-google-secret:latest   # service
+JOB_SECRETS=DATABASE_URL_UNPOOLED=habit-db-direct:latest                               # Job migrasi
 ```
 
 Catatan:
@@ -185,13 +200,14 @@ Aplikasi tidak pernah mengubah skema saat start. Job menjalankan `dotnet HabitAs
 
 - menerapkan migrasi di `database/migrations` yang belum ada, **satu transaksi per migrasi** (gagal = tidak ada yang berubah),
 - mencatatnya di tabel `_prisma_migrations` (checksum sama dengan Prisma, jadi `npx prisma migrate status` tetap akurat),
-- memakai advisory lock (dua Job tidak bisa jalan bersamaan),
+- memakai advisory lock (dua Job tidak bisa jalan bersamaan) — karena itu butuh koneksi **direct**: perintah ini membaca
+  `DATABASE_URL_UNPOOLED`, lalu `DIRECT_URL`, lalu `DATABASE_URL`,
 - lalu menjalankan `database/seed.sql` (idempoten: hanya menambah program master yang belum ada), dan keluar.
 
 ```bash
 # pertama kali
 gcloud run jobs create habit-migrate --image $IMAGE:$TAG --region $REGION --args migrate \
-  --service-account $SA --env-vars-file deploy/prod.env.yaml --set-secrets "$SECRETS" \
+  --service-account $SA --env-vars-file deploy/prod.env.yaml --set-secrets "$JOB_SECRETS" \
   --max-retries 0 --task-timeout 600
 
 # setiap rilis (sebelum deploy service)
@@ -215,7 +231,7 @@ gcloud run deploy habit-assic --image $IMAGE:$TAG --region $REGION \
 
 - **`--min-instances 0`:** gratis, tapi request pertama setelah sepi menunggu cold start + Neon bangun (beberapa detik).
   Wajar untuk asrama; `--min-instances 1` menghilangkannya dengan biaya instance yang selalu menyala.
-- **`--max-instances 2`:** × `Maximum Pool Size=5` = maksimal 10 koneksi ke Neon.
+- **`--max-instances 2`:** × `connection_limit=5` = maksimal 10 koneksi klien ke pooler Neon.
 - Sesi anggota tetap valid lintas deploy dan instance karena key ring disimpan di database.
 
 Perintah ini mencetak **Service URL** (`https://habit-assic-xxxx.asia-southeast1.run.app`). Daftarkan redirect URI-nya (§4).
@@ -258,12 +274,12 @@ buka anggota → **Jadikan admin**.
 
 Data production sekarang ada di **Supabase Tokyo**. Skema Neon dibuat oleh Job (§8), lalu **data saja** disalin.
 Kerjakan di jam sepi (setelah laporan Subuh, mis. pukul 08.00–10.00 WIB). `pg_dump`/`psql` dijalankan lewat Docker agar
-versinya 17.
+versinya 18 (sama dengan Neon; `pg_dump` 18 bisa membaca Supabase versi lebih lama).
 
 ```bash
 SUPABASE="postgresql://postgres.<ref>:<password>@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres"   # session pooler 5432
-NEON="postgresql://habit_assic_owner:<password>@ep-xxxx.ap-southeast-1.aws.neon.tech/habit_assic?sslmode=require"
-PG="docker run --rm -i -v $PWD:/work -w /work postgres:17-alpine"
+NEON="postgresql://neondb_owner:<password>@ep-xxxx.c-5.ap-southeast-1.aws.neon.tech/neondb?sslmode=require"   # direct, bukan -pooler
+PG="docker run --rm -i -v $PWD:/work -w /work postgres:18-alpine"
 ```
 
 1. **Persiapan (boleh hari sebelumnya):** §3–§11 selesai di Cloud Run, login Google sudah diuji dengan data kosong.
@@ -352,7 +368,7 @@ Database **tidak** ikut mundur; aman selama kode lama cocok dengan skema terbaru
 ### Rotasi secret
 
 ```bash
-printf '%s' '<nilai baru>' | gcloud secrets versions add habit-db --data-file=-
+printf '%s' '<nilai baru>' | gcloud secrets versions add habit-db --data-file=-          # (+ habit-db-direct bila password berubah)
 gcloud run deploy habit-assic --image $IMAGE:$TAG --region $REGION   # revisi baru membaca :latest
 ```
 
@@ -383,8 +399,8 @@ Sama dengan Cloud Run: image yang sama, Job `migrate` sebelum app, key ring di P
 **tidak** dipakai compose. Login Google sungguhan: isi `AUTH_GOOGLE_*` di `.env` dan daftarkan
 `http://localhost:8080/api/auth/callback/google` di OAuth client.
 
-Tanpa Docker, perintah migrasi yang sama bisa dijalankan dari checkout (membaca `DIRECT_URL`/`DATABASE_URL`):
-`dotnet run --project backend/src/HabitAssic.Api -- migrate`.
+Tanpa Docker, perintah migrasi yang sama bisa dijalankan dari checkout (membaca `DATABASE_URL_UNPOOLED`/`DIRECT_URL`/`DATABASE_URL`
+dari `.env`): `npm run db:migrate:app`.
 
 ## 17. Troubleshooting
 
@@ -400,5 +416,7 @@ Tanpa Docker, perintah migrasi yang sama bisa dijalankan dari checkout (membaca 
 | Semua orang ter-logout setiap deploy | `DATA_PROTECTION_KEYS_PATH` ter-set ke folder di container | Hapus variabel itu (key ring kembali ke database) |
 | Request pertama pagi hari lambat | Cold start + Neon bangun | Wajar; `--min-instances 1` bila mengganggu (berbayar) |
 | `remaining connection slots are reserved` | Pool × instance melebihi batas Neon | Kecilkan `Maximum Pool Size` atau `--max-instances` |
-| `prepared statement "s0" already exists` | Memakai pooled connection (PgBouncer) tanpa penanda | Pakai koneksi *direct* Neon (§3) |
+| `prepared statement "s0" already exists` | Migrasi/Prisma CLI lewat koneksi pooled | Migrasi selalu lewat koneksi *direct* (`DATABASE_URL_UNPOOLED`/`DIRECT_URL`, §3) |
+| Job migrate: `advisory lock` macet / `relation … does not exist` | Job memakai host `-pooler` | `habit-db-direct` harus host tanpa `-pooler` |
+| SQLSTATE `53000` "exceeded the quota" | Kuota Neon Free (jam compute/transfer) habis | Tunggu periode berikutnya atau upgrade; data tidak hilang |
 | Tanggal laporan salah hari | `APP_TIMEZONE` diubah | Kembalikan ke `Asia/Jakarta` |

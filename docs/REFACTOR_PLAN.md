@@ -99,7 +99,7 @@ termasuk database**:
 | Bagian | Sekarang (Next.js) | Target |
 |---|---|---|
 | Aplikasi | Vercel | **1 service Cloud Run, `asia-southeast1` (Singapura)**: API + SPA dalam 1 image |
-| Database | Supabase **Tokyo** (`ap-northeast-1`) | **Neon PostgreSQL, AWS Singapore** (koneksi *direct*, `SSL Mode=Require`) |
+| Database | Supabase **Tokyo** (`ap-northeast-1`) | **Neon PostgreSQL 18, AWS Singapore** (aplikasi: koneksi *pooled*; migrasi: *direct*) |
 | Migrasi | `prisma migrate deploy` saat build Vercel | **Cloud Run Job** `habit-migrate` (image yang sama, argumen `migrate`) |
 | Secret | Env Vercel | **Secret Manager** + service account `habit-run` |
 | Image | — | **Artifact Registry** via `gcloud builds submit` |
@@ -137,7 +137,7 @@ Domain (opsional) berbayar tahunan. Wajib pasang **budget alert** (mis. USD 5).
 | # | Langkah |
 |---|---|
 | E9 | Project GCP `habit-assic-prod` + billing + budget alert; aktifkan API `run`, `artifactregistry`, `cloudbuild`, `secretmanager` |
-| E10 | Neon: project region **AWS Asia Pacific (Singapore)**, PostgreSQL 17, database `habit_assic`; salin koneksi *direct* |
+| ✅ E10 | Neon: project `rough-salad-83643442`, branch `production`, **AWS Singapore**, PostgreSQL 18, database `neondb`; ditautkan dengan `neon init` + `neon deploy` (10 Desember 2026), skema + seed diterapkan dengan `migrate` |
 | E11 | Secret: `habit-db` (connection string Neon), `habit-google-secret`; service account `habit-run` dengan `secretAccessor` |
 | E12 | Non-secret di `deploy/prod.env.yaml`: `AUTH_GOOGLE_ID`, `ADMIN_EMAILS`, `APP_TIMEZONE` |
 | E13 | `gcloud builds submit` → Artifact Registry; `gcloud run jobs create/execute habit-migrate` (membuat skema di Neon) |
@@ -164,6 +164,7 @@ Domain (opsional) berbayar tahunan. Wajib pasang **budget alert** (mis. USD 5).
 | Key ring di DB | Setelah `--force-recreate` tetap 1 key (sesi tidak hilang) |
 | `dotnet test` | 59 lolos (+6 `ConnectionStringTests`: Neon/Supabase/Npgsql, GSS mati default) |
 | `prisma migrate diff` (schema ↔ migrasi) | Tidak ada perbedaan |
+| Neon `production` (10 Desember 2026) | `migrate` lewat koneksi direct: 4 migrasi + seed, jalan ulang "up to date", `prisma migrate status` up to date. App lewat pooler: `/api/health/ready` 200, login 302 ke Google, SPA 200; key ring tertulis di Neon. `dotnet test` 62 lolos (+3 test pooler Neon) |
 
 ### Hasil verifikasi (15 Oktober 2026)
 
