@@ -1,7 +1,7 @@
 # Habit Assic — Analysis & Architecture
 
-> Phase 1 deliverable. Dokumen ini menjadi acuan untuk Phase 2–10.
-> Status: **Draft untuk disetujui** · Tanggal: 27 September 2026
+> Disusun 27 September 2026 (Phase 1). Bagian 3–9 diperbarui setelah migrasi ke **React + ASP.NET Core .NET 10**
+> (Oktober–November 2026, lihat [REFACTOR_PLAN.md](REFACTOR_PLAN.md)). Aturan bisnis & skema database tidak berubah.
 
 ---
 
@@ -38,11 +38,11 @@
 | Kategori | Requirement |
 |---|---|
 | UX | Mobile-first, bottom navigation di mobile, sidebar di desktop; loading, empty, dan error state; toast |
-| Design | "Modern Islamic SaaS Dashboard": background putih, primary soft green, rounded card, shadow ringan, spacing lega |
-| Security | Auth middleware, otorisasi berbasis role di server (bukan hanya UI), validasi Zod, secret di env |
+| Design | Ringan & bersih: permukaan netral, border tipis, aksen hijau seperlunya; light / dark / sistem |
+| Security | Otorisasi berbasis role di server (bukan hanya UI), validasi input eksplisit di endpoint, secret di env |
 | Integritas data | Unique constraint di level DB (bukan hanya pengecekan di aplikasi) |
-| Performa | Agregasi statistik di DB (`groupBy`/`count`), pagination di server, index pada kolom query |
-| Biaya | Harus muat di Vercel Hobby + Supabase Free (500 MB DB, koneksi terbatas → pakai pooler) |
+| Performa | Query terfilter per bulan/program, pagination di server, index pada kolom query; SPA ringan dengan cache TanStack Query |
+| Biaya | Satu container kecil + Supabase Free (500 MB DB, koneksi terbatas → pakai pooler) |
 | Extensibility | Skema generik untuk program lain (Tahajud, Puasa, Tilawah, Kajian, Hafalan) |
 
 ### 1.4 Business Rules & Keputusan Desain
@@ -51,7 +51,7 @@ Aturan berikut tidak disebut eksplisit di brief. Saya tetapkan default di bawah;
 
 | # | Aturan | Alasan |
 |---|---|---|
-| BR-1 | **Zona waktu `Asia/Jakarta` (WIB)** untuk semua perhitungan "hari ini" dan bulan. Bisa diubah lewat env `APP_TIMEZONE`. | Server Vercel berjalan di UTC. Tanpa ini, laporan jam 04:30 WIB tercatat sebagai tanggal kemarin. |
+| BR-1 | **Zona waktu `Asia/Jakarta` (WIB)** untuk semua perhitungan "hari ini" dan bulan. Bisa diubah lewat env `APP_TIMEZONE`. | Server/container berjalan di UTC. Tanpa ini, laporan jam 04:30 WIB tercatat sebagai tanggal kemarin. |
 | BR-2 | `activities.date` disimpan sebagai `DATE` (tanpa jam), dihitung di server, **tidak pernah diterima dari client**. | Mencegah user mengisi tanggal lampau/masa depan lewat manipulasi request. |
 | BR-3 | User **tidak bisa backfill** hari yang terlewat dan **tidak bisa mengubah** laporan yang sudah dikirim. | Sesuai brief ("tanggal otomatis hari ini"; "sudah mengisi" → berhenti). Menjaga kejujuran data. |
 | BR-4 | **Persentase = Jamaah ÷ Hari efektif × 100**, dibulatkan. Contoh brief: 25 ÷ 30 = 83%. | Sesuai contoh di brief. |
@@ -64,7 +64,7 @@ Aturan berikut tidak disebut eksplisit di brief. Saya tetapkan default di bawah;
 | BR-10 | ADMIN juga bisa mengisi laporan (admin bisa sekaligus anggota asrama). Admin tidak bisa men-demote dirinya sendiri. | Mencegah sistem kehilangan semua admin. |
 | BR-13 | **Jadwal mingguan** (`programs.scheduleDays`, ISO 1 = Senin … 7 = Ahad; kosong = setiap hari). Laporan hanya diterima pada hari terjadwal; hari di luar jadwal berstatus `OFF` dan tidak dihitung sebagai hari efektif maupun "belum isi". | Tadarus hanya Senin: anggota tidak boleh dianggap bolos pada hari Selasa–Ahad. |
 | BR-14 | **Jenis program** (`SHALAT` / `TADARUS`) tetap setelah dibuat, seperti slug. Program Shalat menerima `JAMAAH`/`SENDIRI` tanpa bacaan; Tadarus menerima `HADIR` + bacaan lengkap. Persentase Tadarus = sesi hadir ÷ sesi terjadwal. BR-2/BR-3 tetap berlaku (tanggal dari server, tanpa backfill/ubah). | Bentuk setiap laporan bergantung pada jenis; mengubahnya akan merusak riwayat. |
-| BR-15 | **Bacaan** disimpan sebagai rentang inklusif `surahFrom:ayahFrom → surahTo:ayahTo` (boleh lintas surah). Jumlah ayat, juz, dan progres khatam dihitung dari data statis mushaf (114 surah, 6.236 ayat) di `src/features/tadarus/lib/quran.ts`. Form otomatis melanjutkan dari ayat setelah bacaan terakhir. Progres khatam = posisi akhir bacaan terakhir ÷ 6.236; bacaan yang sampai An-Nas 6 dihitung 1× khatam. | Tanpa tabel master surah: data mushaf tidak pernah berubah. |
+| BR-15 | **Bacaan** disimpan sebagai rentang inklusif `surahFrom:ayahFrom → surahTo:ayahTo` (boleh lintas surah). Jumlah ayat, juz, dan progres khatam dihitung dari data statis mushaf (114 surah, 6.236 ayat) di `backend/…/Domain/Rules/Quran.cs` (salinan untuk form: `frontend/src/lib/quran.ts`). Form otomatis melanjutkan dari ayat setelah bacaan terakhir. Progres khatam = posisi akhir bacaan terakhir ÷ 6.236; bacaan yang sampai An-Nas 6 dihitung 1× khatam. | Tanpa tabel master surah: data mushaf tidak pernah berubah. |
 | BR-11 | Anggota yang dihitung di statistik admin = user dengan role `USER` **dan** `ADMIN` yang aktif (`isActive = true`). Admin dapat menonaktifkan anggota yang sudah keluar asrama. | Anggota alumni tidak boleh merusak persentase "belum input". |
 
 ---
@@ -84,7 +84,7 @@ erDiagram
         uuid id PK
         string name
         string email UK
-        timestamp emailVerified "Auth.js"
+        timestamp emailVerified "warisan Auth.js"
         string image
         enum role "USER | ADMIN, default USER"
         boolean isActive "default true"
@@ -151,14 +151,14 @@ erDiagram
 | Tabel | Constraint / Index | Tujuan |
 |---|---|---|
 | `users` | `UNIQUE(email)` | Satu akun per email Google |
-| `accounts` | `UNIQUE(provider, providerAccountId)`, `INDEX(userId)`, FK `userId → users.id ON DELETE CASCADE` | Syarat Auth.js adapter |
+| `accounts` | `UNIQUE(provider, providerAccountId)`, `INDEX(userId)`, FK `userId → users.id ON DELETE CASCADE` | Tabel warisan skema Auth.js; dipakai backend untuk menautkan akun Google |
 | `programs` | `UNIQUE(slug)`, `INDEX(active)` | Lookup stabil di URL (`/report/subuh-berjamaah`) |
 | `activities` | **`UNIQUE(userId, programId, date)`** | **Aturan inti: 1 laporan / user / program / hari** — dijaga DB, jadi tahan race condition (double-tap submit) |
 | `activities` | `INDEX(programId, date)` | Admin: "siapa yang sudah input hari ini" & agregasi bulanan |
 | `activities` | *(dicakup oleh unique di atas)* | Riwayat & statistik user selalu memfilter `userId + programId + rentang date`, yaitu prefix dari unique index. Index `(userId, date)` terpisah jadi redundan dan **tidak dibuat**. |
 | `programs` | `CHECK (end_date >= start_date)` | Rentang program valid |
 | `programs` | `CHECK (schedule_days <@ {1..7})` | Jadwal hanya berisi hari ISO |
-| `activities` | `CHECK` bacaan lengkap (4 kolom terisi semua atau kosong semua) & tidak mundur (`(surah_to, ayah_to) >= (surah_from, ayah_from)`, surah 1–114) | Integritas bacaan Tadarus; batas ayat per surah divalidasi Zod |
+| `activities` | `CHECK` bacaan lengkap (4 kolom terisi semua atau kosong semua) & tidak mundur (`(surah_to, ayah_to) >= (surah_from, ayah_from)`, surah 1–114) | Integritas bacaan Tadarus; batas ayat per surah divalidasi di backend (`Domain/Rules/Quran.cs`) |
 | Semua tabel | **Row Level Security aktif, tanpa policy** | Menutup Supabase Data API (PostgREST, role `anon`/`authenticated`). Prisma terhubung sebagai owner tabel sehingga tidak terpengaruh. Migration `security_hardening`. |
 | `activities` | FK `userId → users ON DELETE CASCADE`, FK `programId → programs ON DELETE RESTRICT` | Program yang punya data tidak bisa dihapus (harus dinonaktifkan) |
 | `logs` | `INDEX(userId, createdAt)`, `INDEX(action, createdAt)`, FK `userId → users ON DELETE SET NULL` | Audit log tetap ada walau user dihapus |
@@ -188,6 +188,7 @@ Kolom `statusOptions` dan `value` sengaja **belum** dibuat sekarang (YAGNI). Ske
 
 ---
 
+
 ## 3. Architecture Diagram
 
 ### 3.1 System Context
@@ -197,9 +198,9 @@ flowchart LR
     U["📱 Anggota / Admin<br/>(Browser mobile/desktop)"]
     G["Google OAuth 2.0"]
 
-    subgraph Vercel["Vercel (Hobby)"]
-        MW["Middleware<br/>(Edge · cek JWT & role)"]
-        APP["Next.js 15 App Router<br/>RSC + Server Actions<br/>+ Route Handlers"]
+    subgraph Host["Container (Docker) · ASP.NET Core .NET 10"]
+        SPA["SPA React (wwwroot)<br/>fallback index.html"]
+        API["Minimal API /api/*<br/>cookie auth · CSRF header"]
     end
 
     subgraph Supabase["Supabase (Free)"]
@@ -207,115 +208,106 @@ flowchart LR
         PG[("PostgreSQL")]
     end
 
-    U -- HTTPS --> MW --> APP
-    APP <-- "OAuth code flow" --> G
-    APP -- "Prisma (DATABASE_URL)" --> POOL --> PG
-    DEV["prisma migrate<br/>(lokal / build Vercel)"] -- "DIRECT_URL :5432" --> PG
+    U -- HTTPS --> SPA
+    U -- "fetch /api (same origin)" --> API
+    API <-- "OAuth code flow" --> G
+    API -- "EF Core + Npgsql (DATABASE_URL)" --> POOL --> PG
+    DEV["perintah migrate (Cloud Run Job)<br/>atau npm run db:deploy (Prisma CLI)"] -- "DIRECT_URL" --> PG
 ```
 
-### 3.2 Layered Architecture (di dalam Next.js)
+Satu origin: backend menyajikan file statis SPA sekaligus API, sehingga cookie sesi `SameSite=Lax` cukup dan tidak ada CORS.
+Saat development, Vite (`:3000`) mem-proxy `/api` ke backend (`:5080`).
+
+### 3.2 Layered Architecture
 
 ```mermaid
 flowchart TB
-    subgraph Presentation["Presentation — src/app, src/components"]
-        P1["Server Components (pages, layouts)"]
-        P2["Client Components (form, chart, table)"]
+    subgraph FE["frontend/src (React)"]
+        P["pages/ (beranda, lapor, statistik, riwayat, admin/* lazy)"]
+        C["components/ (ui, shell, domain, toast)"]
+        Q["lib/queries.ts (TanStack Query) · lib/api.ts (fetch + X-Requested-With)"]
     end
 
-    subgraph Feature["Feature — src/features/*"]
-        F1["actions.ts (Server Actions)"]
-        F2["schemas.ts (Zod)"]
-        F3["components/ (UI khusus fitur)"]
+    subgraph BE["backend/src/HabitAssic.Api (.NET)"]
+        F["Features/* (endpoint: Auth, Member, Admin, Shared queries)"]
+        I["Infrastructure/ (CurrentUser, AuditLogger, ApiError, HttpPipeline, AppSettings)"]
+        R["Domain/Rules (tanggal WIB, jendela program, statistik, streak, mushaf, monitoring)"]
+        D["Data/AppDbContext (EF Core → skema existing)"]
     end
 
-    subgraph Server["Domain / Data — src/server"]
-        S1["services/ (business rules, statistik)"]
-        S2["repositories via Prisma"]
-        S3["guards (requireUser / requireAdmin)"]
-        S4["audit.ts (logging)"]
-    end
-
-    subgraph Lib["Infrastructure — src/lib"]
-        L1["auth/ (Auth.js config)"]
-        L2["prisma/ (singleton client)"]
-        L3["date.ts (WIB helpers)"]
-    end
-
-    P1 --> S1
-    P2 --> F1
-    F1 --> F2
-    F1 --> S3
-    F1 --> S1
-    S1 --> S2 --> L2
-    S3 --> L1
-    S1 --> L3
-    F1 --> S4
+    P --> Q --> F
+    P --> C
+    F --> I
+    F --> R
+    F --> D
 ```
 
-Aturan dependensi: `app → features → server → lib`. Komponen UI **tidak pernah** mengimpor Prisma langsung. File di `src/server` diberi `import "server-only"` agar tidak bisa bocor ke bundle client.
+Aturan:
+- **Logika bisnis hanya di backend** (`Domain/Rules`). Frontend merender DTO, sehingga angka admin & anggota selalu identik.
+  Data mushaf disalin ke frontend hanya untuk form (daftar surah, hitung ayat langsung).
+- `Domain/Rules` murni (tanpa DB/HTTP) dan diuji unit di `backend/tests`.
+- Skema database didefinisikan oleh migrasi SQL di `database/migrations` (lihat §5). `AppDbContext` memetakan tabel/kolom
+  snake_case, enum PostgreSQL, `int[]`, dan `jsonb` yang sudah ada — tidak memakai EF migrations.
 
 ### 3.3 Alur Autentikasi & Otorisasi
 
 ```mermaid
 sequenceDiagram
     actor U as User
-    participant MW as Middleware (Edge)
-    participant A as Auth.js
+    participant S as SPA
+    participant A as API (ASP.NET Core)
     participant G as Google
     participant DB as PostgreSQL
 
-    U->>MW: GET /dashboard
-    MW-->>U: Tidak ada session → redirect /login
-    U->>A: Klik "Login dengan Google"
+    U->>S: Buka /dashboard
+    S->>A: GET /api/me
+    A-->>S: 401 → SPA arahkan ke /login
+    U->>A: GET /api/auth/login?returnUrl=…
     A->>G: Redirect OAuth (state + PKCE)
-    G-->>A: Callback + code
-    A->>A: signIn callback: email_verified? akun nonaktif?
-    A->>DB: Create user & account jika baru (PrismaAdapter, role USER)
-    A->>DB: events.signIn → email ∈ ADMIN_EMAILS → role = ADMIN (+ log ROLE_CHANGE)
-    A->>DB: Update nama/foto dari Google · INSERT logs (LOGIN)
-    A-->>U: Set cookie JWT terenkripsi berisi user id saja (httpOnly, secure, sameSite=lax)
-    U->>MW: GET /admin/dashboard
-    MW->>MW: Cookie JWT valid? (tanpa DB)
-    MW->>U: Lanjut ke page
-    U->>DB: admin/layout → requireAdmin() membaca role & isActive dari DB
-    alt role != ADMIN
-        DB-->>U: Redirect /dashboard
-    else role == ADMIN
-        DB-->>U: Render halaman admin
+    G-->>A: /api/auth/callback/google + code
+    A->>A: SignInFlow: email_verified? akun nonaktif?
+    A->>DB: Buat/tautkan user & account (role USER) · ADMIN_EMAILS → ADMIN (+ log ROLE_CHANGE)
+    A->>DB: Update nama/foto · INSERT logs (LOGIN)
+    A-->>U: Cookie "habit.session" (DataProtection, berisi user id saja; httpOnly, Secure, SameSite=Lax, 30 hari sliding)
+    S->>A: GET /api/admin/dashboard
+    A->>DB: CurrentUser: baca role & isActive (sekali per request)
+    alt bukan ADMIN
+        A-->>S: 403 FORBIDDEN
+    else ADMIN
+        A-->>S: 200 JSON
     end
 ```
 
-Keputusan penting (final setelah Phase 4):
-- **Session strategy JWT**, bukan database session. Middleware Next.js 15 berjalan di Edge runtime, dan Prisma tidak bisa dipakai di sana. JWT bisa diverifikasi di Edge tanpa DB.
-- Konfigurasi Auth.js dipecah menjadi `auth.config.ts` (edge-safe, dipakai middleware) dan `auth.ts` (lengkap dengan PrismaAdapter).
-- **JWT hanya berisi user id; role tidak disimpan di token.** Middleware hanya memastikan user sudah login. Halaman tanpa session di-redirect ke `/login?callbackUrl=…`, dan `/api/*` mendapat `401`. **Otorisasi role** ada di layout `/admin`, setiap Server Action, dan Route Handler lewat `requireAdmin()` / `assertAdmin()`, yang membaca role & `isActive` dari DB (satu query per request, di-cache dengan React `cache`). Akibatnya:
-  - admin yang baru dipromosikan langsung bisa masuk tanpa login ulang;
-  - role yang dicabut atau akun yang dinonaktifkan langsung berlaku, tanpa menunggu JWT kedaluwarsa.
-- Token OAuth Google (**access/refresh/id token**) **tidak disimpan** di tabel `accounts` (callback `account()` provider). Aplikasi hanya butuh identitas, jadi kebocoran DB tidak membocorkan akses ke akun Google.
-- `callbackUrl` disanitasi oleh `safeRedirectPath()` agar tidak bisa dipakai untuk open redirect.
+Keputusan penting:
+- **Cookie hanya berisi user id; role tidak disimpan.** Setiap request membaca role & `isActive` dari DB, sehingga promosi,
+  pencabutan role, dan penonaktifan akun langsung berlaku tanpa login ulang. Akun nonaktif → `401 SESSION_INVALID`.
+- Token OAuth Google (access/refresh/id) **tidak disimpan**. Aplikasi hanya butuh identitas.
+- `returnUrl` disanitasi (`Common/SafeRedirect.cs`) agar tidak bisa dipakai untuk open redirect.
+- Redirect URI Google tetap `<origin>/api/auth/callback/google` (sama dengan aplikasi Next.js sebelumnya).
+- Key ring DataProtection disimpan di tabel `data_protection_keys` (`PersistKeysToDbContext`), sehingga sesi tetap valid
+  lintas restart, deploy, dan instance tanpa disk persisten. `DATA_PROTECTION_KEYS_PATH` (opsional) memakai folder sebagai gantinya.
 
 ### 3.4 Alur Submit Laporan
 
 ```mermaid
 sequenceDiagram
     actor U as User
-    participant F as ReportForm (client)
-    participant SA as submitActivity (Server Action)
+    participant F as Form laporan (React)
+    participant A as POST /api/activities
     participant DB as PostgreSQL
 
-    U->>F: Pilih BERJAMAAH, Submit
-    F->>SA: { programId, status, notes }
-    SA->>SA: requireUser() · Zod parse
-    SA->>SA: date = todayInTZ("Asia/Jakarta")
-    SA->>DB: Cek program aktif
-    SA->>DB: INSERT activities
-    alt Unique violation (P2002)
-        SA-->>F: { ok:false, code:"ALREADY_SUBMITTED" }
+    U->>F: Pilih Berjamaah, Kirim
+    F->>A: { programId, status, notes, reading? } + X-Requested-With: fetch
+    A->>A: CurrentUser · validasi field · date = hari ini (APP_TIMEZONE)
+    A->>DB: Cek program aktif, jendela tanggal & jadwal
+    A->>DB: INSERT activities
+    alt Unique violation (23505)
+        A-->>F: ALREADY_SUBMITTED
         F-->>U: Toast "Anda sudah mengisi laporan hari ini"
     else Sukses
-        SA->>DB: INSERT logs (SUBMIT_ACTIVITY)
-        SA->>SA: revalidatePath('/dashboard')
-        SA-->>F: { ok:true }
+        A->>DB: INSERT logs (SUBMIT_ACTIVITY)
+        A-->>F: 200
+        F->>F: invalidate query cache (beranda, statistik)
         F-->>U: Toast sukses + tampilan "sudah mengisi"
     end
 ```
@@ -324,193 +316,158 @@ sequenceDiagram
 
 ## 4. Route Map
 
+### 4.1 Halaman (React Router)
+
 | Route | Akses | Isi |
 |---|---|---|
-| `/` | Publik | Redirect ke `/dashboard` atau `/login` |
-| `/login` | Publik | Tombol "Login dengan Google" |
-| `/dashboard` | USER, ADMIN | Profil, kartu program aktif, status hari ini, ringkasan bulan |
-| `/dashboard/report/[slug]` | USER, ADMIN | Form laporan hari ini (Shalat: status; Tadarus: surah & ayat). Di luar jadwal: info sesi berikutnya |
-| `/dashboard/stats` | USER, ADMIN | Progress circle, chart, kalender bulanan (pilih bulan) |
+| `/` | — | Redirect ke `/dashboard` |
+| `/login` | Publik | Tombol "Login dengan Google" + pesan error login |
+| `/dashboard` | USER, ADMIN | Sapaan, kartu "Hari ini" per program, ringkasan bulan |
+| `/dashboard/report` · `/dashboard/report/:slug` | USER, ADMIN | Pilih program · form laporan hari ini (Shalat: status; Tadarus: surah & ayat). Di luar jadwal: info sesi berikutnya |
+| `/dashboard/stats` | USER, ADMIN | Progress ring, chart, kalender bulanan |
 | `/dashboard/history` | USER, ADMIN | Riwayat per bulan |
 | `/admin/dashboard` | ADMIN | Statistik hari ini + tren |
-| `/admin/members` | ADMIN | Tabel monitoring (search, filter bulan, sort, pagination via URL search params) |
-| `/admin/members/[id]` | ADMIN | Detail anggota + riwayat + ubah role/status |
-| `/admin/programs` | ADMIN | CRUD program |
-| `/api/auth/[...nextauth]` | Publik | Handler Auth.js |
-| `/api/admin/export` | ADMIN | Route Handler → `text/csv` |
+| `/admin/members` | ADMIN | Tabel monitoring (search, filter bulan/status, sort, pagination) |
+| `/admin/members/:id` | ADMIN | Detail anggota + riwayat + ubah role/status |
+| `/admin/programs` | ADMIN | Tambah/ubah/aktif-nonaktif program |
 
-State tabel admin (search, bulan, halaman, sort) disimpan di **URL search params**. Tujuannya agar bisa di-bookmark dan dibagikan, tetap tersimpan saat refresh, dan dirender di server tanpa client fetching.
+Halaman admin di-*lazy load* (chunk terpisah). State tabel (search, bulan, halaman, sort, program) disimpan di
+**URL search params** agar bisa di-bookmark dan tetap ada saat refresh.
 
-Bottom navigation (mobile): **Beranda · Lapor · Statistik · Riwayat** (+ **Admin** jika ADMIN).
+Navigasi: bottom nav di mobile (**Beranda · Lapor · Statistik · Riwayat** + **Admin**), sidebar mulai `md`.
+
+### 4.2 API
+
+| Method | Path | Akses |
+|---|---|---|
+| GET | `/api/health` | Publik |
+| GET | `/api/auth/login?returnUrl=` · `/api/auth/callback/google` | Publik |
+| POST | `/api/auth/logout` | Login |
+| GET | `/api/me` · `/api/home` · `/api/programs/active` · `/api/report/{slug}` · `/api/me/overview?program=&month=` | Login |
+| POST | `/api/activities` | Login |
+| GET | `/api/admin/dashboard?program=` | Admin |
+| GET | `/api/admin/members?program=&month=&q=&sort=&dir=&page=&status=` · `/api/admin/members/{id}?program=&month=` | Admin |
+| PATCH | `/api/admin/members/{id}/role` · `/api/admin/members/{id}/active` | Admin |
+| GET · POST | `/api/admin/programs` | Admin |
+| PUT · PATCH | `/api/admin/programs/{id}` · `/api/admin/programs/{id}/active` | Admin |
+| GET | `/api/admin/export?…` (CSV) | Admin |
+
+Error selalu berbentuk `{ code, message, fieldErrors? }` dengan pesan bahasa Indonesia
+(mis. `ALREADY_SUBMITTED`, `PROGRAM_CLOSED`, `VALIDATION`, `SELF_CHANGE`, `LAST_ADMIN`, `CSRF`).
+
+### 4.3 Catatan Implementasi Admin
+
+| Topik | Keputusan |
+|---|---|
+| Perhitungan monitoring | Satu query anggota + satu query aktivitas bulan itu, dihitung di `Domain/Rules` dengan fungsi statistik yang **sama** dengan halaman anggota. Nyaman untuk ribuan anggota. |
+| Anggota yang dihitung | User aktif (`isActive`), role USER maupun ADMIN (BR-11), mulai dari tanggal bergabung. 20 baris per halaman. |
+| Ubah role / status | Admin tidak bisa mengubah akunnya sendiri (`SELF_CHANGE`). Admin aktif terakhir tidak bisa di-demote/dinonaktifkan (`LAST_ADMIN`). Tercatat sebagai `ROLE_CHANGE` / `USER_STATUS_CHANGE`. |
+| Program | Slug & jenis tidak dapat diubah setelah dibuat. Program yang punya laporan tidak dihapus (FK `RESTRICT`), hanya dinonaktifkan. |
+| Export CSV | Mengikuti filter tabel. UTF-8 dengan BOM, RFC 4180, sel diawali `= + - @` di-escape (anti formula injection). Tercatat `EXPORT_CSV`. |
+
+### 4.4 Standar UI & Aksesibilitas
+
+| Area | Standar |
+|---|---|
+| Kontras | Teks ≥ 4,5:1 (WCAG 2.1 AA) di tema light & dark. |
+| Responsif | Tanpa scroll horizontal di 360 / 768 / 1280px. Tabel monitoring ringkas di layar kecil. |
+| Sentuh | Target sentuh ≥ 40–44px di mobile. |
+| Keyboard & pembaca layar | Link "Lewati ke konten", `aria-current` di navigasi, status selalu ikon + teks, chart punya alternatif teks. |
+| Gerak | `prefers-reduced-motion` dihormati. |
+| State | Skeleton, empty state, error state dengan tombol coba lagi, 404 bermerek, toast. |
+| Instal ke HP | `manifest.webmanifest`, ikon SVG + maskable, `theme-color`. |
+| Privasi | `robots.txt` `Disallow: /` + header `X-Robots-Tag: noindex, nofollow`. |
 
 ---
-
-### 4.1 Catatan Implementasi Admin (Phase 6)
-
-| Topik | Keputusan |
-|---|---|
-| Perhitungan monitoring | Satu query anggota + satu query aktivitas bulan itu, lalu dihitung di aplikasi dengan `computeMonthlyStats` yang **sama** dengan halaman anggota. Angka admin dan anggota selalu identik. Nyaman untuk ribuan anggota; di atas itu dapat dipindah ke SQL agregat. |
-| Search / sort / filter / halaman | Disimpan di URL: `?program=&month=&q=&sort=&dir=&status=&page=`, divalidasi Zod dengan fallback aman. 20 baris per halaman. |
-| Anggota yang dihitung | User aktif (`isActive`), role USER maupun ADMIN (BR-11), mulai dari tanggal bergabung. |
-| Ubah role / status | Admin tidak bisa mengubah akunnya sendiri. Admin aktif terakhir tidak bisa di-demote atau dinonaktifkan (`LAST_ADMIN`). Setiap perubahan tercatat (`ROLE_CHANGE`, `USER_STATUS_CHANGE`). |
-| Program | Slug tidak dapat diubah setelah dibuat (bagian dari URL anggota). Program yang punya laporan tidak dapat dihapus (FK `RESTRICT`), hanya dinonaktifkan. |
-| Export CSV | `GET /api/admin/export` mengikuti filter tabel. Kolom: Nama, Email, Jumlah Jamaah, Jumlah Sendiri, Belum Isi, Total Input, Hari Terhitung, Persentase. UTF-8 dengan BOM, pemisah koma (RFC 4180), sel diawali `= + - @` di-escape (anti formula injection). Tercatat sebagai `EXPORT_CSV`. |
-| Transaksi & audit | Log audit ditulis **setelah** transaksi commit. Pool koneksi kecil (`connection_limit`), sehingga query di luar `tx` di dalam transaksi bisa menunggu koneksi yang tidak pernah bebas (deadlock bila limit = 1). |
-
-### 4.2 Standar UI & Aksesibilitas (Phase 7)
-
-| Area | Standar yang diterapkan & diverifikasi |
-|---|---|
-| Kontras | Semua teks ≥ 4,5:1 (WCAG 2.1 AA). `--primary` = `oklch(0.52 0.105 160)` (5,2:1 di atas putih). Diverifikasi dengan axe-core di 9 halaman, lebar 360px & 1280px: **0 pelanggaran**. |
-| Responsif | Tanpa scroll horizontal di 360 / 768 / 1280px. Tabel monitoring ringkas (Nama · Input · %) di bawah `lg`. Bottom nav di mobile, sidebar mulai `md`. |
-| Sentuh | Target sentuh ≥ 40–44px di mobile (pemilih bulan, pagination, bottom nav 64px). |
-| Keyboard & pembaca layar | Link "Lewati ke konten" sebagai fokus pertama. `aria-current` di navigasi. Kalender = daftar tanggal dengan label lengkap. Status selalu ikon + teks. |
-| Gerak | `prefers-reduced-motion` dihormati (progress ring, indikator navigasi). |
-| State | Skeleton per halaman (bentuk sama dengan konten), empty state, `error.tsx` per area + `global-error.tsx`, 404 bermerek. |
-| Jaringan | Aksi gagal karena koneksi, lalu toast "Tidak dapat terhubung…", dan tombol aktif kembali. Tidak ada data setengah jadi (diuji offline, lalu retry). |
-| Navigasi query | Halaman dengan navigasi `?month=`, `?page=`, `?sort=`, `?q=`, `?program=` (statistik, riwayat, semua halaman admin) **tidak boleh** dibungkus `loading.tsx` di segmennya maupun induknya. Di build production Next.js 15.5, navigasi query di route yang sama tidak pernah commit bila ada boundary tersebut (ditemukan & diisolasi di Phase 8). Umpan balik loading diberikan per link lewat `LinkPending` (`useLinkStatus`). Skeleton hanya dipakai di beranda (`dashboard/(home)`), form laporan, dan halaman program. Dijaga 5 test regresi E2E yang **mengklik** link. |
-| Prefetch | Link per anggota (20 per halaman) memakai `prefetch={false}` agar tidak memicu 20 render server setiap kali halaman dibuka. |
-| Instal ke HP | `manifest.webmanifest`, ikon 192/512 + maskable, apple-touch-icon, `theme-color`. |
-| Privasi | `robots.txt` `Disallow: /` + meta `noindex, nofollow`. |
-
-### 4.3 Deployment (Phase 9)
-
-| Topik | Keputusan |
-|---|---|
-| Region | Production: Supabase **ap-southeast-1 (Singapura)** + Vercel **sin1**, latensi ± 15–30 ms dari Indonesia. Database dev tetap di Seoul. Region Vercel wajib sama dengan region DB (`vercel.json`). |
-| Migration | `scripts/vercel-build.mjs`: `prisma migrate deploy` + seed idempotent **hanya** saat `VERCEL_ENV=production`. Build Preview tidak menyentuh schema. |
-| Koneksi | Runtime: Transaction pooler 6543 (`pgbouncer=true&connection_limit=5`). Migration: Session pooler 5432 (Direct connection Supabase Free hanya IPv6). |
-| Auth di Vercel | `AUTH_URL` tidak di-set (host terdeteksi otomatis). `AUTH_SECRET` production berbeda dari lokal. Cookie otomatis `__Secure-`/`Secure` di HTTPS. |
-| Quality gate | **Pre-push hook lokal** (`.githooks/pre-push` → `npm run verify`: lint, typecheck, Prettier, unit test). Push dibatalkan kalau gagal. Diaktifkan otomatis oleh `npm install` (`prepare`), no-op di Vercel. Build Vercel mengulang lint + typecheck. Integration/E2E (butuh DB dev) dijalankan lokal dengan `npm run test:all`. GitHub Actions sengaja tidak dipakai (akun terkena pembatasan billing Actions; hook memberi jaminan yang sama tanpa biaya). |
-| Verifikasi | `npm run smoke -- <url>`: 20 cek read-only (redirect, 401, header keamanan, cookie Secure, callback OAuth, aset PWA). |
 
 ## 5. Folder Structure
 
 ```text
 asramamonitoring/
-├─ prisma/
-│  ├─ schema.prisma
-│  ├─ migrations/
-│  └─ seed.ts                     # Program "Subuh Berjamaah" (data master, bukan dummy)
-├─ public/
+├─ backend/
+│  ├─ HabitAssic.slnx · Directory.Build.props
+│  ├─ src/HabitAssic.Api/
+│  │  ├─ Program.cs                 # DI, pipeline, static SPA + fallback
+│  │  ├─ Common/                    # Csv, SafeRedirect
+│  │  ├─ Data/AppDbContext.cs       # pemetaan EF Core ke skema existing
+│  │  ├─ Domain/Entities.cs
+│  │  ├─ Domain/Rules/              # Dates, ProgramWindow, MonthlyStats, Monitoring, Quran, TadarusProgress
+│  │  ├─ Features/Auth|Member|Admin|Shared/
+│  │  ├─ Infrastructure/            # AppSettings, CurrentUser, AuditLogger, ApiError, HttpPipeline
+│  │  └─ wwwroot/                   # hasil build SPA (tidak di-commit)
+│  └─ tests/HabitAssic.Tests/       # xUnit
+├─ frontend/
+│  ├─ index.html · vite.config.ts
+│  ├─ public/                       # ikon, manifest, robots.txt
+│  └─ src/
+│     ├─ main.tsx                   # router
+│     ├─ pages/ · pages/admin/
+│     ├─ components/                # ui, shell, domain, toast
+│     └─ lib/                       # api, queries, types, date, labels, quran, theme
+├─ database/
+│  ├─ schema.prisma                 # definisi skema (dipakai Prisma CLI sebagai alat migrasi)
+│  ├─ migrations/                   # SQL migrasi berurutan (riwayat di tabel _prisma_migrations)
+│  └─ seed.sql                      # program master, idempoten
 ├─ docs/
-│  ├─ ARCHITECTURE.md             # dokumen ini
-│  ├─ TESTING.md                  # Phase 8
-│  └─ DEPLOYMENT.md               # Phase 9
-├─ src/
-│  ├─ app/
-│  │  ├─ layout.tsx               # font, Toaster, metadata
-│  │  ├─ page.tsx                 # redirect
-│  │  ├─ globals.css              # design tokens (soft green)
-│  │  ├─ login/page.tsx
-│  │  ├─ dashboard/
-│  │  │  ├─ layout.tsx            # AppShell + BottomNav
-│  │  │  ├─ (home)/page.tsx · (home)/loading.tsx · error.tsx
-│  │  │  ├─ report/[slug]/page.tsx
-│  │  │  ├─ stats/page.tsx
-│  │  │  └─ history/page.tsx
-│  │  ├─ admin/
-│  │  │  ├─ layout.tsx            # requireAdmin()
-│  │  │  ├─ dashboard/page.tsx
-│  │  │  ├─ members/page.tsx
-│  │  │  ├─ members/[id]/page.tsx
-│  │  │  └─ programs/page.tsx
-│  │  ├─ api/
-│  │  │  ├─ auth/[...nextauth]/route.ts
-│  │  │  └─ admin/export/route.ts
-│  │  └─ not-found.tsx
-│  ├─ components/
-│  │  ├─ ui/                      # shadcn (button, card, table, ...)
-│  │  ├─ layout/                  # AppShell, BottomNav, Sidebar, PageHeader
-│  │  └─ shared/                  # EmptyState, ErrorState, StatCard, ProgressRing, UserAvatar
-│  ├─ features/
-│  │  ├─ attendance/              # components/, actions.ts, schemas.ts
-│  │  ├─ users/                   # components/, actions.ts, schemas.ts
-│  │  └─ programs/                # components/, actions.ts, schemas.ts
-│  ├─ lib/
-│  │  ├─ auth/                    # auth.config.ts, auth.ts
-│  │  ├─ prisma/                  # client.ts (singleton)
-│  │  ├─ date.ts                  # todayInTZ, monthRange, effectiveDays
-│  │  ├─ env.ts                   # validasi env dengan Zod (fail fast)
-│  │  └─ utils.ts                 # cn()
-│  ├─ server/
-│  │  ├─ guards.ts                # requireUser, requireAdmin
-│  │  ├─ audit.ts                 # logAction()
-│  │  └─ services/                # activity.service.ts, stats.service.ts, member.service.ts, program.service.ts
-│  ├─ hooks/                      # use-media-query, dll.
-│  ├─ types/                      # next-auth.d.ts (augmentasi session.role), shared types
-│  └─ middleware.ts
-├─ tests/
-│  ├─ unit/                       # date & statistik (Vitest)
-│  ├─ integration/                # constraint DB, services (Vitest + DB test)
-│  └─ e2e/                        # Playwright
+├─ scripts/install-hooks.mjs · .githooks/pre-push
+├─ Dockerfile · .dockerignore
 ├─ .env.example
-├─ components.json                # shadcn
-├─ next.config.ts
-├─ package.json
-├─ tsconfig.json
-└─ README.md
+└─ package.json                     # skrip orkestrasi
 ```
+
+**Mengapa Prisma CLI masih ada?** Database yang sudah berjalan punya riwayat migrasi Prisma (`_prisma_migrations`).
+Prisma dipakai **hanya** sebagai alat migrasi SQL (tanpa Prisma Client, tanpa kode TypeScript), sehingga riwayat itu tetap
+berlaku tanpa baseline ulang. Setiap perubahan skema: ubah `database/schema.prisma` → `npm run db:migrate -- --name …` →
+sesuaikan `Domain/Entities.cs` + `Data/AppDbContext.cs`.
 
 ---
 
 ## 6. Dependency List
 
-Versi di-pin saat Phase 2 dan dicatat di `package.json`.
-
-### 6.1 Runtime
-
-| Package | Versi | Fungsi |
-|---|---|---|
-| `next` | 15.5.26 | Framework (App Router, Server Actions) |
-| `react`, `react-dom` | 19.1 | UI |
-| `next-auth` | 5.0.0-beta.32 (Auth.js v5) | Autentikasi Google OAuth |
-| `@auth/prisma-adapter` | 2.11 | Menyimpan user/account ke DB |
-| `@prisma/client` | 6.19.3 | ORM client |
-| `zod` | 4.x | Validasi input & env |
-| `react-hook-form` | 7.x | State form |
-| `@hookform/resolvers` | 5.x | Integrasi Zod ↔ RHF |
-| `recharts` | 3.x | Chart (via shadcn `chart`) |
-| `sonner` | 2.x | Toast (shadcn) |
-| `lucide-react` | 1.x | Ikon |
-| `radix-ui`, `class-variance-authority`, `cn`, `tw-animate-css`, `shadcn` | via shadcn CLI 4 | Primitive aksesibel & utility (`cn` = paket resmi shadcn pengganti `clsx` + `tailwind-merge`) |
-| `server-only` | 0.0.1 | Mencegah kode server masuk bundle client |
-
-Tanggal/zona waktu **tidak** memakai library: `src/lib/date.ts` memakai `Intl.DateTimeFormat` bawaan (lihat §1.4 BR-1).
-Form memakai komponen shadcn `field` (pengganti `form` di shadcn v4) + React Hook Form.
-
-### 6.2 Development
+### 6.1 Backend (.NET 10)
 
 | Package | Fungsi |
 |---|---|
-| `typescript`, `@types/*` | Type checking |
-| `tailwindcss` 4.x, `@tailwindcss/postcss` | Styling |
-| `prisma` 6.x | CLI migration & generate |
-| `tsx` | Menjalankan `seed.ts` |
-| `eslint`, `eslint-config-next` | Lint |
-| `prettier`, `prettier-plugin-tailwindcss` | Format |
-| `vitest` 5.x | Unit & integration test |
-| `@types/node` 24.x | Sesuai runtime Node 24 (juga syarat peer Vitest 5) |
-| `@playwright/test` | E2E test |
+| `Microsoft.AspNetCore.Authentication.Google` | Login Google (OAuth) + cookie auth bawaan ASP.NET Core |
+| `Npgsql.EntityFrameworkCore.PostgreSQL` | EF Core 10 + driver PostgreSQL (enum, array, jsonb) |
+| `xunit`, `Microsoft.NET.Test.Sdk` | Unit test |
 
-`package.json` memakai `overrides` untuk `postcss@^8.5.28` (advisory pada versi bawaan Next 15) dan `deepmerge-ts@^8` (advisory pada Prisma CLI), sehingga `npm audit` = 0 vulnerability tanpa upgrade ke Next 16.
+Tanggal/zona waktu memakai `TimeZoneInfo` bawaan (ICU aktif: `InvariantGlobalization=false`).
 
-**Catatan versi:** Prisma di-pin ke **6.x**. Prisma 7 mengubah generator dan mewajibkan driver adapter; itu menambah risiko tanpa manfaat untuk project ini. Next.js di-pin ke **15.x** sesuai brief.
+### 6.2 Frontend
 
-### 6.3 Environment Variables
+| Package | Fungsi |
+|---|---|
+| `react`, `react-dom` 19 | UI |
+| `react-router` 7 | Routing SPA |
+| `@tanstack/react-query` 5 | Fetch + cache data |
+| `lucide-react` | Ikon |
+| `@fontsource-variable/plus-jakarta-sans` | Font (self-hosted) |
+| `vite`, `@vitejs/plugin-react`, `tailwindcss` 4 + `@tailwindcss/vite` | Build & styling |
+| `typescript`, `vitest`, `prettier` | Typecheck, test, format |
+
+Tanpa Radix/shadcn/Recharts: elemen native (`<select>`, `<dialog>`) dan chart CSS/SVG. JS awal ± 117 kB gzip.
+
+### 6.3 Root
+
+| Package | Fungsi |
+|---|---|
+| `prisma` 6 (CLI saja) | `migrate dev/deploy/status`, `db execute` (seed) |
+
+### 6.4 Environment Variables
 
 | Variable | Wajib | Keterangan |
 |---|---|---|
-| `DATABASE_URL` | ✅ | Supabase **pooler** (port 6543, `?pgbouncer=true&connection_limit=5`) untuk runtime serverless. Nilai 5 karena satu instance Vercel (Fluid compute) melayani beberapa request sekaligus; dengan 1, semua query antre satu per satu. |
-| `DIRECT_URL` | ✅ | Supabase **direct/session** (port 5432) — khusus `prisma migrate`. *Tambahan dari brief: wajib karena pgbouncer tidak mendukung migration.* |
-| `AUTH_SECRET` | ✅ | `npx auth secret` |
-| `AUTH_GOOGLE_ID` | ✅ | = `GOOGLE_CLIENT_ID` (nama bawaan Auth.js v5; alias `GOOGLE_CLIENT_ID` tetap didukung) |
-| `AUTH_GOOGLE_SECRET` | ✅ | = `GOOGLE_CLIENT_SECRET` |
-| `AUTH_URL` | Lokal saja | `http://localhost:3000` (Vercel otomatis) |
+| `DATABASE_URL` | ✅ | Target production: Neon koneksi *pooled* (host `-pooler`; SSL wajib & aturan PgBouncer diterapkan otomatis). Supabase pooler 6543 (`?pgbouncer=true&connection_limit=5`) juga didukung. Format URL `postgresql://…` dikonversi otomatis; connection string Npgsql juga diterima. |
+| `DATABASE_URL_UNPOOLED` | Migrasi | Koneksi *direct* Neon (nama dari `neon env pull`). Perintah `migrate` memakainya lebih dulu. |
+| `DIRECT_URL` | Migrasi | Koneksi non-pooler untuk Prisma CLI; dipakai `migrate` bila `DATABASE_URL_UNPOOLED` kosong, lalu `DATABASE_URL`. |
+| `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | ✅ | OAuth client Google (alias `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`) |
 | `ADMIN_EMAILS` | ✅ | Daftar email admin awal, dipisah koma |
 | `APP_TIMEZONE` | ⛔ | Default `Asia/Jakarta` |
+| `DATA_PROTECTION_KEYS_PATH` | ⛔ | Folder key ring cookie. Kosong (default) = key ring di tabel `data_protection_keys`. |
 
-Semua env divalidasi Zod di `src/lib/env.ts`. Aplikasi gagal start dengan pesan jelas jika ada yang hilang.
+Backend gagal start dengan pesan jelas bila variabel wajib kosong (`Infrastructure/AppSettings.cs`).
+Saat Development, backend membaca `.env` di root repo.
 
 ---
 
@@ -518,18 +475,18 @@ Semua env divalidasi Zod di `src/lib/env.ts`. Aplikasi gagal start dengan pesan 
 
 | Ancaman | Mitigasi |
 |---|---|
-| Akses halaman tanpa login | Middleware redirect + `requireUser()` di setiap page/action |
-| USER mengakses admin | `requireAdmin()` di layout `/admin` (redirect ke `/dashboard`), `assertAdmin()` di setiap admin action dan `/api/admin/export` (403). Middleware hanya memastikan sudah login. |
-| Role dicabut tapi JWT masih valid | Role tidak ada di JWT; `requireAdmin()` membaca role & `isActive` dari DB setiap request |
-| Manipulasi tanggal / status | Tanggal dihitung server; status divalidasi `z.enum`; `userId` diambil dari session, **tidak pernah** dari body |
-| Double submit / race condition | `UNIQUE(userId, programId, date)` → tangani Prisma `P2002` |
-| SQL injection | Hanya Prisma query builder; tanpa `$queryRawUnsafe` |
-| CSRF | Server Actions memverifikasi header Origin (bawaan Next.js); Auth.js memakai CSRF token + state/PKCE |
-| Session theft | Cookie `httpOnly`, `secure`, `sameSite=lax`, JWT terenkripsi (JWE) dengan `AUTH_SECRET` |
-| CSV injection | Sel yang diawali `= + - @` di-escape dengan prefix `'` |
-| Kebocoran secret | `.env*` di `.gitignore`; hanya variabel `NEXT_PUBLIC_*` yang terekspos (tidak ada) |
-| Header keamanan | `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` via `next.config.ts` |
-| Kebocoran detail error | Error Prisma di-log di server; client hanya menerima pesan generik |
+| Akses tanpa login | Semua endpoint `/api` (kecuali auth & health) mewajibkan sesi → `401`; SPA mengarahkan ke `/login` |
+| USER mengakses admin | Setiap endpoint `/api/admin/*` memeriksa role dari DB → `403`; guard route `/admin` di SPA hanya untuk UX |
+| Role dicabut tapi cookie masih valid | Role tidak ada di cookie; dibaca dari DB setiap request |
+| Manipulasi tanggal / status | Tanggal dihitung server; status divalidasi terhadap jenis program; `userId` dari sesi, **tidak pernah** dari body |
+| Double submit / race | `UNIQUE(userId, programId, date)` → `23505` → `ALREADY_SUBMITTED` |
+| SQL injection | Hanya query EF Core/LINQ terparameter |
+| CSRF | Request non-GET ke `/api` wajib header `X-Requested-With: fetch` (tidak bisa dikirim lintas origin tanpa preflight) + cookie `SameSite=Lax`; OAuth memakai state + PKCE |
+| Session theft | Cookie `httpOnly`, `Secure` (production), `SameSite=Lax`, terenkripsi DataProtection |
+| CSV injection | Sel diawali `= + - @` di-escape |
+| Kebocoran secret | `.env*` di `.gitignore`; frontend tidak menerima secret apa pun |
+| Header keamanan | `X-Frame-Options: DENY`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS (production), `Cache-Control: no-store` untuk `/api` |
+| Kebocoran detail error | Exception hanya di log server; client menerima pesan generik `UNKNOWN` |
 
 ---
 
@@ -537,23 +494,20 @@ Semua env divalidasi Zod di `src/lib/env.ts`. Aplikasi gagal start dengan pesan 
 
 | Level | Tools | Cakupan |
 |---|---|---|
-| Unit | Vitest | `todayInTZ` (batas 23:59/00:00 WIB vs UTC), `effectiveDays`, rumus persentase, Zod schema, CSV escaping |
-| Integration | Vitest + Postgres (Supabase dev project / schema terpisah) | Unique constraint, submit ganda, agregasi statistik, guard role |
-| E2E | Playwright | Login → submit → statistik; USER ditolak di `/admin`; admin: monitoring, detail, export |
+| Unit backend | xUnit | Tanggal WIB, jendela & jadwal program, statistik bulanan, streak, mushaf/khatam, monitoring, CSV, redirect aman |
+| Pemetaan DB | xUnit (opt-in `HABIT_DB_TESTS=1`) | Model EF Core cocok dengan skema hasil migrasi |
+| Unit frontend | Vitest | Helper tanggal, label, mushaf (form), query string |
+| End-to-end | Playwright + axe-core (`e2e/`), API nyata + PostgreSQL lokal, cookie sesi hasil minting | Auth/OAuth redirect, lapor → DB, statistik = API = DB, otorisasi, monitoring, export, role/nonaktif, program, WCAG AA |
 
-Google OAuth tidak bisa diotomasi dengan aman. **Keputusan final (Phase 8):** tidak ada login backdoor/Credentials provider di kode production. E2E membuat cookie session terenkripsi yang identik dengan hasil login Google (`AUTH_SECRET` yang sama). Round-trip ke Google diuji manual. Detail & hasil: [TESTING.md](TESTING.md).
+Detail & hasil: [TESTING.md](TESTING.md).
 
 ---
 
 ## 9. Prasyarat dari Pemilik Project
 
-Dibutuhkan sebelum Phase 3 (Database) dan Phase 4 (Auth). Phase 2 bisa berjalan tanpa semua ini.
-
-1. **Supabase project** (disarankan 2: `habit-assic-dev` & `habit-assic-prod`, keduanya gratis). Siapkan connection string *Transaction pooler* dan *Session/Direct*.
-   Di mesin ini tidak ada Docker/PostgreSQL lokal, jadi development memakai Supabase dev project.
+1. **Supabase project** (disarankan `habit-assic-dev` & `habit-assic-prod`). Siapkan connection string *Transaction pooler* dan *Session*.
 2. **Google Cloud OAuth Client** (Web application) dengan redirect URI:
    - `http://localhost:3000/api/auth/callback/google`
-   - `https://<domain-vercel>/api/auth/callback/google` (ditambahkan saat Phase 9)
+   - `https://<domain-production>/api/auth/callback/google`
 3. **Email admin awal** untuk `ADMIN_EMAILS`.
-
-Panduan langkah demi langkah untuk ketiganya akan ditulis di `docs/DEPLOYMENT.md`.
+4. **Hosting container** dengan volume persisten (lihat [DEPLOYMENT.md](DEPLOYMENT.md)).

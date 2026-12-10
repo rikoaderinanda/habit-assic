@@ -1,91 +1,123 @@
 # Habit Assic — Testing
 
-> Phase 8 deliverable. Terakhir dijalankan: 27 September 2026.
+> Stack React + ASP.NET Core .NET 10. Terakhir dijalankan: 10 Desember 2026.
 
 ## Ringkasan hasil
 
 | Lapisan | Tools | Jumlah | Hasil |
 |---|---|---|---|
-| Unit | Vitest | 50 test · 5 file | ✅ 50/50 |
-| Integration (DB asli) | Vitest + Prisma → Supabase | 37 test · 4 file | ✅ 37/37 |
-| End-to-end | Playwright (production build) | 53 skenario × 2 device (Pixel 7 · Desktop Chrome) | ✅ 90 lulus · 16 sengaja dilewati di mobile · 0 gagal (2× berturut-turut) |
-| Aksesibilitas | axe-core, WCAG 2.1 AA | 9 halaman × 2 lebar | ✅ 0 pelanggaran |
-| Statis | TypeScript strict, ESLint, Prettier | — | ✅ bersih |
+| Unit backend (aturan bisnis + connection string) | xUnit | 62 test · 5 file | ✅ 62/62 |
+| Pemetaan EF Core ↔ skema DB | xUnit, opt-in `HABIT_DB_TESTS=1` | 1 test | ✅ terhadap skema hasil `db:deploy` (Oktober 2026, PostgreSQL 17 lokal) |
+| Unit frontend | Vitest | 8 test · 1 file | ✅ 8/8 |
+| Statis | TypeScript strict, Prettier, .NET `TreatWarningsAsErrors` | — | ✅ bersih |
+| End-to-end | Playwright + axe-core, API .NET nyata (mode Production) + SPA build + PostgreSQL 17 lokal | 57 skenario × 2 viewport (desktop 1280 · mobile 390) | ✅ 98 lolos · 16 sengaja dilewati di mobile (Desember 2026) |
 
-"16 dilewati" adalah skenario yang mengubah data (submit, ubah role, buat program) atau butuh hover/keyboard. Skenario itu sengaja dijalankan **sekali** di desktop, bukan gagal.
-
-## Checklist brief
-
-| Brief | Bukti otomatis |
-|---|---|
-| **User ✓ Login** | `auth.spec.ts`: redirect halaman terproteksi, 401 di API, OAuth dimulai dengan `redirect_uri`/scope/PKCE yang benar, session membuka dashboard, logout menghapus session, open redirect ditolak. `auth-sync.test.ts`: user baru dibuat sebagai USER, `ADMIN_EMAILS` dipromosikan, log `LOGIN`. |
-| **User ✓ Submit Subuh** | `member.spec.ts`: tombol "Isi Laporan Subuh Hari Ini", validasi pilihan, submit tersimpan di **tanggal WIB hari ini**, "Anda sudah mengisi laporan hari ini", koneksi putus tidak menyimpan apa pun. `activity.test.ts`: submit ganda dan 4 tap bersamaan menghasilkan 1 baris, program tertutup ditolak. |
-| **User ✓ Statistik** | `member.spec.ts`: progress circle, tile, kalender dan riwayat **sama persis** dengan hasil hitung dari database. Tooltip chart, navigasi bulan. `stats.test.ts`: contoh brief (30 hari · 25/4/1 · **83%**), anggota baru, periode program, streak. |
-| **Admin ✓ Dashboard** | `admin.spec.ts`: total = sudah + belum input, berjamaah + sendiri = sudah input, total = anggota aktif di DB, chart 14 hari, daftar belum input, tab program. |
-| **Admin ✓ Monitoring** | `admin.spec.ts`: search, pagination (24 anggota fixture = 2 halaman), sorting dua arah, nilai baris = database, filter bulan, detail anggota, export CSV (BOM, header, jumlah baris, nama file), ubah role, nonaktifkan (session anggota langsung putus), kelola program. USER ditolak (`member.spec.ts`). |
-| **Database ✓ Constraint** | `db-constraints.test.ts` (15 test): unique `(user, program, date)` termasuk submit bersamaan, FK & `RESTRICT`, cascade/`SET NULL`, CHECK periode program, panjang catatan, enum, RLS aktif di semua tabel, role `anon` Supabase melihat 0 baris. |
+Test unit backend adalah port dari test unit stack lama: statistik bulanan (contoh brief 30 hari · 25/4/1 · **83%**),
+anggota baru, periode program, streak, jadwal mingguan, mushaf/khatam, monitoring (search/sort/filter/halaman),
+CSV aman, redirect aman, batas tanggal WIB.
 
 ## Cara menjalankan
 
-Prasyarat: `.env` terisi (lihat `.env.example`) dan program sudah di-seed (`npm run db:seed`). Browser Playwright cukup dipasang sekali dengan `npx playwright install chromium`.
-
 ```bash
-npm test                 # unit + integration (±20 detik)
-npm run test:unit        # unit saja, tanpa database
-npm run test:integration # integration ke DATABASE_URL
-npm run test:e2e         # build production ke .next-e2e, jalankan di :3100, uji (±5 menit)
-npm run test:e2e:report  # buka laporan HTML Playwright terakhir
-npm run test:all         # lint + typecheck + semua test
-npm run verify           # yang dijalankan otomatis oleh pre-push hook (±15 detik)
+npm run verify           # semua yang dijalankan pre-push hook: frontend typecheck + test + format, lalu dotnet test
+npm run test:api         # dotnet test backend/HabitAssic.slnx
+npm run test:web         # vitest frontend
+npm run test:e2e         # Playwright (butuh E2E_DATABASE_URL, lihat di bawah)
 ```
 
-- **Pre-push hook:** setiap `git push` menjalankan `npm run verify`. Push dibatalkan kalau ada yang gagal. Hanya untuk darurat: `git push --no-verify`.
+Test pemetaan database (read-only, butuh `DATABASE_URL` di env atau `.env` root):
 
-- E2E **tidak mengganggu** `npm run dev` (port 3000). Dist dir dan port-nya terpisah.
-- Untuk menguji server yang sudah berjalan: `E2E_BASE_URL=http://localhost:3000 npm run test:e2e`.
-- Integration & E2E memakai database di `DATABASE_URL`. Semua data test diberi tag (`it-…`, `e2e…`, `…@test.local`) dan **dihapus otomatis**. User asli tidak pernah diubah. Tetap disarankan memakai project Supabase **dev**, bukan production.
+```bash
+HABIT_DB_TESTS=1 dotnet test backend/HabitAssic.slnx
+```
 
-## Cara login di E2E
+**Pre-push hook:** setiap `git push` menjalankan `npm run verify`; push dibatalkan kalau gagal. Hanya untuk darurat: `git push --no-verify`.
 
-Google OAuth tidak bisa diotomasi dengan aman. Membuat *login backdoor* khusus test di kode production juga tidak kami lakukan. Sebagai gantinya, `tests/e2e/global-setup.ts` membuat **cookie session terenkripsi yang identik** dengan yang diterbitkan Auth.js setelah login Google berhasil (`AUTH_SECRET` dan salt yang sama). Dengan begitu:
-- alur **sebelum** Google (tombol, redirect, parameter OAuth) diuji otomatis di `auth.spec.ts`;
-- alur **setelah** login (session, guard, role dari DB) diuji otomatis di semua spec;
-- round-trip ke Google sendiri diuji manual (checklist di bawah). Sudah dilakukan pemilik project pada Phase 4.
+## End-to-end otomatis (Playwright)
+
+Suite di [e2e/](../e2e/) menjalankan stack sungguhan: `playwright.config.ts` membangun SPA ke `wwwroot`, lalu menjalankan
+API .NET (mode **Production**) di `http://localhost:5180` yang terhubung ke database di `E2E_DATABASE_URL`.
+Tidak dijalankan pre-push hook karena butuh database.
+
+Persiapan sekali:
+
+```bash
+docker run -d --name habit-pg -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:17-alpine
+export DATABASE_URL="postgresql://postgres:postgres@localhost:55432/postgres" DIRECT_URL="$DATABASE_URL"
+npm run db:deploy && npm run db:seed
+npm --prefix e2e install && npm --prefix e2e run install-browsers
+```
+
+Menjalankan:
+
+```bash
+export E2E_DATABASE_URL="postgresql://postgres:postgres@localhost:55432/postgres"
+npm run test:e2e                         # semua (±3 menit); laporan HTML: npm --prefix e2e run report
+npm --prefix e2e test -- member.spec.ts  # satu file; --project=desktop, -g "<judul>", --ui
+```
+
+Cara kerjanya:
+
+- **Database:** hanya `E2E_DATABASE_URL` yang dipakai (bukan `DATABASE_URL` di `.env`), dan host selain localhost ditolak
+  kecuali `E2E_ALLOW_REMOTE_DB=1`. `global-setup.ts` membuat 24 user uji (`e2e<id>-…@test.local`) + riwayat 13 hari;
+  `global-teardown.ts` menghapus semuanya (termasuk log dan program yang dibuat test). Data asli tidak disentuh.
+- **Login tanpa Google:** [backend/tests/HabitAssic.TestSession](../backend/tests/HabitAssic.TestSession/Program.cs) menulis
+  key ring Data Protection (`e2e/.keys`) sebelum API start, lalu membuat cookie `habit.session` yang sama persis dengan
+  hasil login Google (claim user id saja). API tidak punya endpoint login khusus test. Redirect ke Google (redirect_uri,
+  scope, PKCE) diuji tanpa benar-benar login; login Google sungguhan tetap checklist manual M1/M2.
+- **Proyek:** `desktop` (1280px) dan `mobile` (Pixel 7, 390px). Test yang mengubah data hanya jalan di desktop.
+
+| File | Isi |
+|---|---|
+| `auth.spec.ts` | Redirect ke login, 401/403 JSON, CSRF, pesan error login, OAuth redirect + PKCE, open redirect, logout |
+| `member.spec.ts` | Beranda, lapor Subuh (validasi, server tak terjangkau, simpan + cek DB/audit, duplikat 409), statistik & riwayat = API = DB, navigasi bulan, otorisasi USER |
+| `admin.spec.ts` | Dashboard = API = DB, monitoring (search, halaman, sort, bulan tidak valid), angka anggota = angka admin (M4), detail, export CSV (BOM, header, audit), role, nonaktif memutus sesi (M6), akun sendiri (SELF_CHANGE), buat/nonaktifkan program |
+| `quality.spec.ts` | axe WCAG 2.1 AA semua halaman (termasuk tema gelap), tanpa scroll horizontal (390/768/1280), tanpa error runtime, aset PWA, security header, API 404 JSON |
+
+## Uji manual lokal tanpa Supabase
+
+1. Jalankan PostgreSQL lokal (sama dengan E2E di atas, port 55432).
+2. Arahkan migrasi & backend ke DB itu (override `.env`):
+   ```bash
+   export DATABASE_URL="postgresql://postgres:postgres@localhost:55432/postgres"
+   export DIRECT_URL="$DATABASE_URL"
+   npm run db:deploy && npm run db:seed
+   npm run dev:api   # terminal 1
+   npm run dev:web   # terminal 2
+   ```
+3. Login Google sungguhan butuh `AUTH_GOOGLE_*` yang valid. Untuk uji tanpa Google, set `DATA_PROTECTION_KEYS_PATH` saat
+   menjalankan API lalu buat cookie dengan `dotnet run --project backend/tests/HabitAssic.TestSession -- mint <folder-keys> <user-id>`
+   (nilai cookie `habit.session`). Tidak ada login backdoor di kode production.
 
 ## Checklist manual (sebelum rilis)
 
 | # | Langkah | Hasil yang diharapkan |
 |---|---|---|
-| M1 | Login dengan akun Google di `ADMIN_EMAILS` | Masuk ke `/dashboard`, badge Admin, menu Pengurus tampil |
-| M2 | Login dengan akun Google lain | Masuk sebagai anggota, `/admin/*` dikembalikan ke `/dashboard` |
-| M3 | Di HP: buka aplikasi → menu browser → "Add to Home Screen" | Ikon bulan-bintang hijau, terbuka tanpa address bar |
-| M4 | Admin: Export CSV lalu buka di Excel/Google Sheets | Nama dengan huruf khusus tampil benar, kolom terpisah |
+| M1 | Login dengan akun Google di `ADMIN_EMAILS` | Masuk ke `/dashboard`, badge Admin, menu admin tampil |
+| M2 | Login dengan akun Google lain | Masuk sebagai anggota; `/admin/*` menampilkan akses ditolak / kembali ke beranda |
+| M3 | **Lapor** → Berjamaah → Kirim, lalu kirim lagi | Sukses, lalu "Anda sudah mengisi laporan hari ini"; tanggal = hari ini (WIB) |
+| M4 | **Statistik** / **Riwayat** → pindah bulan | Angka sama dengan detail anggota di halaman admin |
+| M5 | Admin → Anggota → search, sort, filter, halaman → **Export CSV** | CSV terunduh, nama berhuruf khusus tampil benar di Excel/Sheets |
+| M6 | Admin → nonaktifkan anggota uji | Sesi anggota itu langsung ditolak pada request berikutnya |
+| M7 | Di HP: menu browser → "Add to Home Screen" | Ikon aplikasi, terbuka tanpa address bar |
+| M8 | Restart container | Pengguna tetap login (key ring persisten) |
 
 ## Struktur
 
 ```text
-tests/
-├─ unit/          # logika murni: tanggal WIB, statistik, monitoring, CSV, redirect aman, inisial
-├─ integration/   # Prisma ke DB: constraint, submit, admin service, sinkron login
-├─ e2e/
-│  ├─ global-setup.ts / global-teardown.ts   # fixture bertag + cookie session
-│  ├─ support/    # fixture & perhitungan nilai yang diharapkan dari DB
-│  ├─ auth.spec.ts · member.spec.ts · admin.spec.ts · quality.spec.ts
-└─ stubs/         # "server-only" no-op untuk Vitest
+backend/tests/HabitAssic.Tests/
+├─ AttendanceStatsTests.cs   # tanggal WIB, statistik, streak, jadwal
+├─ MonitoringTests.cs        # monitoring admin, CSV, redirect aman
+├─ TadarusTests.cs           # mushaf, bacaan, progres khatam
+└─ DbMappingTests.cs         # opt-in: model EF Core vs skema DB
+backend/tests/HabitAssic.TestSession/ # alat E2E: key ring + cookie sesi uji (tidak ikut deploy)
+frontend/src/lib/lib.test.ts # helper tanggal, label, mushaf (form), query string
+e2e/                         # Playwright: *.spec.ts, global-setup/teardown, support/
 ```
-
-## Bug yang ditemukan di Phase 8 (sudah diperbaiki)
-
-| # | Temuan | Dampak | Perbaikan |
-|---|---|---|---|
-| 1 | **Navigasi query macet di build production.** Pemilih bulan, pagination, sort, search dan tab program tidak pernah pindah halaman. | **Kritis.** Statistik bulan lalu dan monitoring tidak bisa dipakai di Vercel. Tidak terlihat di `npm run dev`. | Penyebabnya perilaku router Next.js 15.5: navigasi yang hanya mengubah `?query` di route yang sama tidak pernah commit bila segmen atau induknya punya `loading.tsx`. Diisolasi dengan eksperimen (prod vs dev, dengan/tanpa `loading.tsx`, dengan/tanpa prefetch). `loading.tsx` dihapus dari segmen ber-query; skeleton beranda dipindah ke route group `dashboard/(home)`; link query menampilkan spinner (`LinkPending`). Ada 5 test regresi yang **mengklik** link. |
-| 2 | 20 link baris monitoring di-prefetch otomatis | Setiap buka halaman memicu 20 render server + query DB | `prefetch={false}` pada link per anggota |
-| 3 | `connection_limit=1` | Semua query dari semua request dalam satu instance antre satu per satu | `connection_limit=5` (Supavisor transaction mode) |
-| 4 | Tombol pagination nonaktif tanpa nama aksesibel | Pembaca layar membaca "tombol" kosong | `aria-label` |
-| 5 | Label "(selesai)" pada tab program nonaktif, kontras < 4,5:1 | WCAG AA | Hapus `opacity-70` |
 
 ## Batasan yang diketahui
 
-- **"Admin aktif terakhir tidak bisa dicabut"** belum diuji otomatis. Database dev berisi admin asli, sehingga kondisi "hanya satu admin" tidak bisa dibuat tanpa mengubah data asli. Logikanya sudah di-review dan berada dalam transaksi DB (`member.service.ts`).
-- Pengujian memakai database remote (Supabase Seoul). Durasi test lebih lama dari produksi karena latensi dari Indonesia.
-- E2E hanya di Chromium (Android/desktop). Safari iOS tidak diuji otomatis; cek manual M3.
+- **Belum diuji terhadap Supabase dev & login Google sungguhan** (REFACTOR_PLAN D3b): project Supabase dev sedang tidak bisa diakses.
+- E2E memakai cookie hasil minting, bukan login Google sungguhan; checklist M1/M2 tetap manual.
+- Lapor **Tadarus** belum ada di E2E (jadwalnya mingguan, jadi hasil test akan bergantung hari); logikanya dicakup xUnit.
+- "Admin aktif terakhir tidak bisa dicabut" (`LAST_ADMIN`) diverifikasi manual, belum otomatis.

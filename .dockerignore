@@ -1,0 +1,20 @@
+**/node_modules
+**/bin
+**/obj
+.git
+.githooks
+docs
+frontend/dist
+backend/tests
+e2e
+backend/src/HabitAssic.Api/wwwroot
+backend/src/HabitAssic.Api/keys
+.env*
+!.env.example
+
+# Neon CLI + coding-agent files (not needed in the image)
+.neon
+neon.ts
+skills-lock.json
+.claude/
+.mcp.json

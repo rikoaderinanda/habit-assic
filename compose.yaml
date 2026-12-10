@@ -1,0 +1,59 @@
+# Local production-like stack: `docker compose up --build`, then open http://localhost:8080
+# (PostgreSQL → one-off "migrate" job → the app, exactly like Cloud Run + its migration job).
+# Defaults below are for local use only. Optional values come from the root .env:
+#   AUTH_GOOGLE_ID / AUTH_GOOGLE_SECRET  real Google sign-in; also register
+#                                        http://localhost:8080/api/auth/callback/google in Google Cloud Console
+#   ADMIN_EMAILS                         Google e-mails promoted to admin on sign-in
+# DATABASE_URL in .env is NOT used here: compose always talks to its own PostgreSQL.
+name: habit-assic
+
+x-database: &database
+  DATABASE_URL: Host=postgres;Port=5432;Database=habit_assic;Username=habit;Password=habit_dev
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: habit_assic
+      POSTGRES_USER: habit
+      POSTGRES_PASSWORD: habit_dev
+    ports:
+      # 127.0.0.1 only; 5434 avoids clashing with another local PostgreSQL.
+      - "127.0.0.1:${POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U habit -d habit_assic"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Applies database/migrations + seed.sql once, then exits. The app starts only after it succeeds.
+  migrate:
+    build: .
+    image: habit-assic:local
+    command: ["migrate"]
+    environment:
+      <<: *database
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    image: habit-assic:local
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    environment:
+      <<: *database
+      # Development: session cookie without the Secure flag, so plain http://localhost works.
+      ASPNETCORE_ENVIRONMENT: Development
+      AUTH_GOOGLE_ID: ${AUTH_GOOGLE_ID:-local-placeholder.apps.googleusercontent.com}
+      AUTH_GOOGLE_SECRET: ${AUTH_GOOGLE_SECRET:-local-placeholder}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      # The session key ring lives in PostgreSQL (data_protection_keys), as on Cloud Run.
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

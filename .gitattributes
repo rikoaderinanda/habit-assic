@@ -1,3 +1,6 @@
 # Shell scripts must keep LF line endings on every OS (a CRLF shebang breaks git hooks).
 .githooks/* text eol=lf
 *.sh text eol=lf
+
+# Migration checksums are SHA-256 of the file bytes (_prisma_migrations): never let Git rewrite them.
+database/migrations/**/*.sql text eol=lf

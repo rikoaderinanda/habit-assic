@@ -1,0 +1,119 @@
+using System.Text.Json;
+
+using HabitAssic.Api.Domain.Rules;
+
+namespace HabitAssic.Api.Domain;
+
+// Values are stored as UPPER_SNAKE labels in PostgreSQL enums (e.g. "SUBMIT_ACTIVITY") and
+// serialised the same way in JSON, so the database and the API speak the same codes.
+
+public enum Role { User, Admin }
+
+/// <summary>How members report on a program. Fixed after creation: it decides the shape of each report.</summary>
+public enum ProgramKind
+{
+    /// <summary>Shalat berjamaah: status JAMAAH / SENDIRI.</summary>
+    Shalat,
+    /// <summary>Tadarus Qur'an: status HADIR + the passage read (surah:ayat → surah:ayat).</summary>
+    Tadarus,
+}
+
+/// <summary>JAMAAH / SENDIRI for SHALAT programs, HADIR for TADARUS programs.</summary>
+public enum ActivityStatus { Jamaah, Sendiri, Hadir }
+
+public enum LogAction
+{
+    Login,
+    SubmitActivity,
+    ExportCsv,
+    ProgramCreate,
+    ProgramUpdate,
+    RoleChange,
+    UserStatusChange,
+}
+
+public sealed class User
+{
+    public Guid Id { get; set; }
+    public string? Name { get; set; }
+    public required string Email { get; set; }
+    public DateTime? EmailVerified { get; set; }
+    public string? Image { get; set; }
+    public Role Role { get; set; } = Role.User;
+    /// <summary>Inactive members (e.g. left the dormitory) are excluded from monitoring and cannot sign in.</summary>
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+
+    public List<Account> Accounts { get; set; } = [];
+    public List<Activity> Activities { get; set; } = [];
+}
+
+/// <summary>OAuth account link (table kept from Auth.js; OAuth tokens are never stored).</summary>
+public sealed class Account
+{
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public required string Type { get; set; }
+    public required string Provider { get; set; }
+    public required string ProviderAccountId { get; set; }
+    public string? TokenType { get; set; }
+    public string? Scope { get; set; }
+
+    public User? User { get; set; }
+}
+
+public sealed class HabitProgram
+{
+    public Guid Id { get; set; }
+    /// <summary>Stable identifier used in URLs, e.g. "subuh-berjamaah".</summary>
+    public required string Slug { get; set; }
+    public required string Name { get; set; }
+    public string? Description { get; set; }
+    public bool Active { get; set; } = true;
+    public ProgramKind Kind { get; set; } = ProgramKind.Shalat;
+    /// <summary>ISO weekdays members report on (1 = Senin … 7 = Ahad). Empty = every day.</summary>
+    public List<int> ScheduleDays { get; set; } = [];
+    public DateOnly? StartDate { get; set; }
+    public DateOnly? EndDate { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+
+    public List<Activity> Activities { get; set; } = [];
+
+    public ProgramWindow Window => new(Active, StartDate, EndDate, ScheduleDays);
+}
+
+public sealed class Activity
+{
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public Guid ProgramId { get; set; }
+    /// <summary>Calendar day in APP_TIMEZONE, computed on the server (never from the client).</summary>
+    public DateOnly Date { get; set; }
+    public ActivityStatus Status { get; set; }
+    public string? Notes { get; set; }
+    /// <summary>TADARUS only: all four are set together or all null (CHECK constraint).</summary>
+    public short? SurahFrom { get; set; }
+    public short? AyahFrom { get; set; }
+    public short? SurahTo { get; set; }
+    public short? AyahTo { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+
+    public User? User { get; set; }
+    public HabitProgram? Program { get; set; }
+
+    public Reading? Reading => Rules.Reading.From(SurahFrom, AyahFrom, SurahTo, AyahTo);
+}
+
+public sealed class AuditLog
+{
+    public Guid Id { get; set; }
+    /// <summary>SET NULL keeps the audit trail when a user is deleted.</summary>
+    public Guid? UserId { get; set; }
+    public LogAction Action { get; set; }
+    public JsonDocument? Metadata { get; set; }
+    public string? IpAddress { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
