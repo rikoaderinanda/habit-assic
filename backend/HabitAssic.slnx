@@ -4,5 +4,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/HabitAssic.Tests/HabitAssic.Tests.csproj" />
+    <Project Path="tests/HabitAssic.TestSession/HabitAssic.TestSession.csproj" />
   </Folder>
 </Solution>

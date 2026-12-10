@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    E2E helper (not shipped): writes the Data Protection key ring and mints session cookies exactly like the
+    API does after a successful Google login, so Playwright can sign in without a test-only login endpoint.
+    Used by e2e/ (see e2e/support/session.ts).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+</Project>

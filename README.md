@@ -15,9 +15,10 @@ Deploy: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) · Riwayat migrasi dari Next.js
 asramamonitoring/
 ├─ backend/            # ASP.NET Core .NET 10 — API + menyajikan SPA (HabitAssic.slnx)
 │  ├─ src/HabitAssic.Api/
-│  └─ tests/HabitAssic.Tests/
+│  └─ tests/HabitAssic.Tests/ (+ HabitAssic.TestSession: alat cookie uji E2E)
 ├─ frontend/           # React + Vite SPA (build → backend/src/HabitAssic.Api/wwwroot)
 ├─ database/           # skema PostgreSQL: schema.prisma + migrations/ (SQL) + seed.sql
+├─ e2e/                # Playwright end-to-end (stack nyata + PostgreSQL lokal)
 ├─ docs/
 ├─ Dockerfile          # 1 image: API + SPA statis
 └─ package.json        # skrip orkestrasi (dev, verify, migrasi DB)
@@ -48,6 +49,7 @@ Buka `http://localhost:3000`. Port 3000 dipertahankan agar redirect URI Google y
 | `npm run dev:api` / `dev:web` | Dev server backend (:5080) / frontend (:3000) |
 | `npm run build:web` | Build SPA ke `backend/src/HabitAssic.Api/wwwroot` |
 | `npm run test:api` / `test:web` | xUnit backend / Vitest frontend |
+| `npm run test:e2e` | Playwright end-to-end (butuh `E2E_DATABASE_URL`, lihat [docs/TESTING.md](docs/TESTING.md)) |
 | `npm run verify` | Typecheck + test + format frontend, lalu `dotnet test` (dijalankan pre-push hook) |
 | `npm run db:migrate -- --name <nama>` | Membuat & menerapkan migrasi baru (database dev) |
 | `npm run db:deploy` | Menerapkan migrasi (production) |

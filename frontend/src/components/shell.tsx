@@ -95,7 +95,11 @@ function AppShell({ user }: { user: User }) {
   const location = useLocation();
   const inAdmin = location.pathname.startsWith("/admin");
 
-  useEffect(() => window.scrollTo({ top: 0 }), [location.pathname]);
+  // Block body on purpose: an effect must return nothing or a cleanup function. Recent Chromium
+  // returns a Promise from scrollTo(), which React would call as "cleanup" and crash the page.
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [location.pathname]);
 
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[15rem_1fr]">

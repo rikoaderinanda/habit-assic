@@ -1,0 +1,24 @@
+{
+  "name": "habit-assic-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Playwright end-to-end tests: real ASP.NET Core API + built SPA + local PostgreSQL.",
+  "scripts": {
+    "test": "playwright test",
+    "test:ui": "playwright test --ui",
+    "report": "playwright show-report",
+    "install-browsers": "playwright install chromium chromium-headless-shell",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^24.19.4",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
+    "prettier": "^3.10.2",
+    "typescript": "~5.9.3"
+  }
+}

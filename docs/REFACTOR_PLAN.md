@@ -24,7 +24,7 @@ Browser ──▶ ASP.NET Core (.NET 10)  ─┬─ /api/*        Minimal API (J
 | Auth | Auth.js v5 (JWT cookie) | Cookie auth ASP.NET + Google OAuth (`/api/auth/callback/google`, redirect URI Google **tetap sama**) |
 | Data | Prisma 6 | EF Core 10 + Npgsql, dipetakan ke tabel/enum yang sudah ada |
 | Validasi | Zod | Validasi eksplisit di endpoint (pesan bahasa Indonesia sama) |
-| Test | Vitest + Playwright | xUnit (aturan bisnis) + Vitest (helper frontend) |
+| Test | Vitest + Playwright | xUnit (aturan bisnis) + Vitest (helper frontend) + Playwright E2E (`e2e/`, stack nyata) |
 | Deploy | Vercel | 1 container (Dockerfile multi-stage): API + SPA statis |
 
 Keputusan penting:
@@ -84,7 +84,11 @@ Status: ✅ selesai · 🟡 sebagian · ⬜ belum
   tidak berubah, seed TypeScript → `seed.sql` idempoten). Root `package.json` kini hanya orkestrasi + Prisma CLI sebagai
   alat migrasi. Dokumen ARCHITECTURE/TESTING/DEPLOYMENT/README ditulis ulang untuk stack baru. Kode lama tetap ada di
   riwayat git (commit `59ef15c`). Dihapus sebelum D3b atas permintaan pemilik project.
-- ⬜ D7. Port E2E Playwright ke stack baru (pola cookie uji sudah terbukti di D3a; skenario lama: `git show 59ef15c:tests/e2e/…`)
+- ✅ D7. E2E Playwright di-port (10 Desember 2026): folder `e2e/` (auth, member, admin, quality/axe), API .NET mode Production
+  + SPA build + PostgreSQL lokal, login lewat cookie hasil `backend/tests/HabitAssic.TestSession` (tanpa endpoint login test).
+  98 lolos, 16 sengaja dilewati di mobile; stabil di 2 putaran berturut-turut. Bug yang ditemukan & diperbaiki: **layar putih saat
+  pindah halaman di Chrome terbaru** (`useEffect` mengembalikan Promise dari `window.scrollTo`), kontras teks kalender
+  (hari belum tiba & sel Berjamaah) di bawah WCAG AA.
 
 ### Fase E — Persiapan deploy (pola project EventLy) · status: **rencana, belum dikerjakan**
 

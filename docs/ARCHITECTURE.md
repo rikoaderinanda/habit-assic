@@ -495,7 +495,7 @@ Saat Development, backend membaca `.env` di root repo.
 | Unit backend | xUnit | Tanggal WIB, jendela & jadwal program, statistik bulanan, streak, mushaf/khatam, monitoring, CSV, redirect aman |
 | Pemetaan DB | xUnit (opt-in `HABIT_DB_TESTS=1`) | Model EF Core cocok dengan skema hasil migrasi |
 | Unit frontend | Vitest | Helper tanggal, label, mushaf (form), query string |
-| End-to-end | Manual + cookie sesi uji (port Playwright: rencana D7) | Login → submit → statistik; USER ditolak admin; monitoring, detail, export |
+| End-to-end | Playwright + axe-core (`e2e/`), API nyata + PostgreSQL lokal, cookie sesi hasil minting | Auth/OAuth redirect, lapor → DB, statistik = API = DB, otorisasi, monitoring, export, role/nonaktif, program, WCAG AA |
 
 Detail & hasil: [TESTING.md](TESTING.md).
 

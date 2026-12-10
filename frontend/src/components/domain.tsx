@@ -175,7 +175,7 @@ function dayClass(state: DayState): string {
   switch (state) {
     case "JAMAAH":
     case "HADIR":
-      return "bg-jamaah text-white font-semibold";
+      return "bg-primary text-primary-fg font-semibold";
     case "SENDIRI":
       return "bg-sendiri text-[oklch(0.25_0.05_60)] font-semibold";
     case "MISSED":
@@ -183,7 +183,8 @@ function dayClass(state: DayState): string {
     case "PENDING":
       return "ring-2 ring-primary ring-inset font-semibold text-primary-soft-fg";
     default:
-      return "text-muted/60";
+      // Future / outside-period days: plain muted text (no fill) — still WCAG AA contrast.
+      return "text-muted";
   }
 }
 
@@ -198,11 +199,11 @@ export function MonthCalendar({
   const legend: Array<[string, string]> =
     kind === "TADARUS"
       ? [
-          ["bg-jamaah", "Hadir"],
+          ["bg-primary", "Hadir"],
           ["bg-missed", "Belum isi"],
         ]
       : [
-          ["bg-jamaah", "Berjamaah"],
+          ["bg-primary", "Berjamaah"],
           ["bg-sendiri", "Sendiri"],
           ["bg-missed", "Belum isi"],
         ];
