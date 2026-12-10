@@ -99,7 +99,7 @@ termasuk database**:
 | Bagian | Sekarang (Next.js) | Target |
 |---|---|---|
 | Aplikasi | Vercel | **1 service Cloud Run, `asia-southeast1` (Singapura)**: API + SPA dalam 1 image |
-| Database | Supabase **Tokyo** (`ap-northeast-1`) | **Neon PostgreSQL 18, AWS Singapore** (aplikasi: koneksi *pooled*; migrasi: *direct*) |
+| Database | Supabase **Tokyo** (`ap-northeast-1`) | **Neon PostgreSQL 18, AWS Singapore** (koneksi *direct*, pool kecil; pooled juga didukung) |
 | Migrasi | `prisma migrate deploy` saat build Vercel | **Cloud Run Job** `habit-migrate` (image yang sama, argumen `migrate`) |
 | Secret | Env Vercel | **Secret Manager** + service account `habit-run` |
 | Image | — | **Artifact Registry** via `gcloud builds submit` |
@@ -136,10 +136,10 @@ Domain (opsional) berbayar tahunan. Wajib pasang **budget alert** (mis. USD 5).
 
 | # | Langkah |
 |---|---|
-| E9 | Project GCP `habit-assic-prod` + billing + budget alert; aktifkan API `run`, `artifactregistry`, `cloudbuild`, `secretmanager` |
+| ✅ E9 | Project GCP `habit-assic-prod` + billing (akun `evently`) + budget alert Rp 50.000 (10 Desember 2026); aktifkan API `run`, `artifactregistry`, `cloudbuild`, `secretmanager` |
 | ✅ E10 | Neon: project `rough-salad-83643442`, branch `production`, **AWS Singapore**, PostgreSQL 18, database `neondb`; ditautkan dengan `neon init` + `neon deploy` (10 Desember 2026), skema + seed diterapkan dengan `migrate` |
-| E11 | Secret: `habit-db` (connection string Neon), `habit-google-secret`; service account `habit-run` dengan `secretAccessor` |
-| E12 | Non-secret di `deploy/prod.env.yaml`: `AUTH_GOOGLE_ID`, `ADMIN_EMAILS`, `APP_TIMEZONE` |
+| ✅ E11 | Secret: `habit-db` (Neon direct + `connection_limit=5`, untuk service & Job — 1 secret DB demi kuota Secret Manager yang dibagi dengan EventLy), `habit-google-secret`; service account `habit-run` dengan `secretAccessor` (10 Desember 2026) |
+| ✅ E12 | Non-secret di `deploy/prod.env.yaml` (dibuat lokal, di luar Git): `AUTH_GOOGLE_ID`, `ADMIN_EMAILS`, `APP_TIMEZONE` |
 | E13 | `gcloud builds submit` → Artifact Registry; `gcloud run jobs create/execute habit-migrate` (membuat skema di Neon) |
 | E14 | `gcloud run deploy habit-assic --region asia-southeast1` (`--min-instances 0 --max-instances 2 --memory 512Mi`) |
 | E15 | Google OAuth: redirect URI `https://<url-cloud-run atau domain>/api/auth/callback/google` (D5) |

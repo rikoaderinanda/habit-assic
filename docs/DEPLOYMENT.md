@@ -109,6 +109,10 @@ Aplikasi mengenali host Neon: SSL selalu wajib, dan untuk host `-pooler` (PgBoun
 dimatikan otomatis. Batasi pool per instance dengan menambah `&connection_limit=5` (atau `Maximum Pool Size=5` pada
 format Npgsql).
 
+Di Cloud Run, Habit Assic memakai **satu** koneksi *direct* (+ `connection_limit=5`) untuk service dan Job migrasi
+(§5), supaya cukup 1 secret database. Lokal, `.env` hasil `neon env pull` memakai pooled untuk aplikasi dan direct
+untuk migrasi; keduanya didukung.
+
 Biarkan *instant restore* aktif; catat berapa lama riwayat yang disimpan paket Anda (B2).
 
 **Development lokal:** `.env` hasil `neon env pull` menunjuk ke branch `production`. Sebelum ada data asli itu tidak
@@ -135,14 +139,14 @@ gcloud config set project $PROJECT
 gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com \
   secretmanager.googleapis.com
 
-printf '%s' 'postgresql://neondb_owner:…@ep-…-pooler.c-5.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&connection_limit=5' \
-  | gcloud secrets create habit-db --data-file=-          # pooled: aplikasi
-printf '%s' 'postgresql://neondb_owner:…@ep-….c-5.ap-southeast-1.aws.neon.tech/neondb?sslmode=require' \
-  | gcloud secrets create habit-db-direct --data-file=-   # direct: Job migrasi
+# 1 secret database: koneksi *direct* (tanpa -pooler) untuk service dan Job migrasi sekaligus — hemat kuota
+# Secret Manager (dibagi dengan EventLy). Pool kecil: 5 koneksi × maksimal 2 instance = 10 koneksi.
+printf '%s' 'postgresql://neondb_owner:…@ep-….c-5.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require&connection_limit=5' \
+  | gcloud secrets create habit-db --data-file=-
 printf '%s' '<client secret Google>' | gcloud secrets create habit-google-secret --data-file=-
 
 gcloud iam service-accounts create habit-run
-for s in habit-db habit-db-direct habit-google-secret; do
+for s in habit-db habit-google-secret; do
   gcloud secrets add-iam-policy-binding $s --member=serviceAccount:$SA --role=roles/secretmanager.secretAccessor
 done
 ```
@@ -153,8 +157,7 @@ done
 
 | Variable | Nilai production | Sumber |
 |---|---|---|
-| `DATABASE_URL` | Koneksi Neon **pooled** (§3) — service | secret `habit-db` |
-| `DATABASE_URL_UNPOOLED` | Koneksi Neon **direct** (§3) — Job migrasi | secret `habit-db-direct` |
+| `DATABASE_URL` | Koneksi Neon **direct** + `connection_limit=5` (§3) — service & Job | secret `habit-db` |
 | `AUTH_GOOGLE_SECRET` | Client secret OAuth | secret `habit-google-secret` |
 | `AUTH_GOOGLE_ID` | Client id OAuth (publik) | `deploy/prod.env.yaml` |
 | `ADMIN_EMAILS` | Email Google admin awal, dipisah koma | `deploy/prod.env.yaml` |
@@ -173,8 +176,8 @@ APP_TIMEZONE: Asia/Jakarta
 ```
 
 ```bash
-SECRETS=DATABASE_URL=habit-db:latest,AUTH_GOOGLE_SECRET=habit-google-secret:latest   # service
-JOB_SECRETS=DATABASE_URL_UNPOOLED=habit-db-direct:latest                               # Job migrasi
+SECRETS=DATABASE_URL=habit-db:latest,AUTH_GOOGLE_SECRET=habit-google-secret:latest
+JOB_SECRETS=DATABASE_URL=habit-db:latest     # Job migrasi hanya butuh database
 ```
 
 Catatan:
@@ -231,7 +234,7 @@ gcloud run deploy habit-assic --image $IMAGE:$TAG --region $REGION \
 
 - **`--min-instances 0`:** gratis, tapi request pertama setelah sepi menunggu cold start + Neon bangun (beberapa detik).
   Wajar untuk asrama; `--min-instances 1` menghilangkannya dengan biaya instance yang selalu menyala.
-- **`--max-instances 2`:** × `connection_limit=5` = maksimal 10 koneksi klien ke pooler Neon.
+- **`--max-instances 2`:** × `connection_limit=5` = maksimal 10 koneksi ke Neon (koneksi direct).
 - Sesi anggota tetap valid lintas deploy dan instance karena key ring disimpan di database.
 
 Perintah ini mencetak **Service URL** (`https://habit-assic-xxxx.asia-southeast1.run.app`). Daftarkan redirect URI-nya (§4).
@@ -368,7 +371,7 @@ Database **tidak** ikut mundur; aman selama kode lama cocok dengan skema terbaru
 ### Rotasi secret
 
 ```bash
-printf '%s' '<nilai baru>' | gcloud secrets versions add habit-db --data-file=-          # (+ habit-db-direct bila password berubah)
+printf '%s' '<nilai baru>' | gcloud secrets versions add habit-db --data-file=-
 gcloud run deploy habit-assic --image $IMAGE:$TAG --region $REGION   # revisi baru membaca :latest
 ```
 
@@ -417,6 +420,6 @@ dari `.env`): `npm run db:migrate:app`.
 | Request pertama pagi hari lambat | Cold start + Neon bangun | Wajar; `--min-instances 1` bila mengganggu (berbayar) |
 | `remaining connection slots are reserved` | Pool × instance melebihi batas Neon | Kecilkan `Maximum Pool Size` atau `--max-instances` |
 | `prepared statement "s0" already exists` | Migrasi/Prisma CLI lewat koneksi pooled | Migrasi selalu lewat koneksi *direct* (`DATABASE_URL_UNPOOLED`/`DIRECT_URL`, §3) |
-| Job migrate: `advisory lock` macet / `relation … does not exist` | Job memakai host `-pooler` | `habit-db-direct` harus host tanpa `-pooler` |
+| Job migrate: `advisory lock` macet / `relation … does not exist` | Secret memakai host `-pooler` | `habit-db` harus host tanpa `-pooler` |
 | SQLSTATE `53000` "exceeded the quota" | Kuota Neon Free (jam compute/transfer) habis | Tunggu periode berikutnya atau upgrade; data tidak hilang |
 | Tanggal laporan salah hari | `APP_TIMEZONE` diubah | Kembalikan ke `Asia/Jakarta` |
