@@ -22,6 +22,7 @@ const AdminDashboardPage = lazy(() => import("./pages/admin/dashboard"));
 const AdminMembersPage = lazy(() => import("./pages/admin/members"));
 const AdminMemberDetailPage = lazy(() => import("./pages/admin/member-detail"));
 const AdminProgramsPage = lazy(() => import("./pages/admin/programs"));
+const AdminGroupsPage = lazy(() => import("./pages/admin/groups"));
 
 function AdminChunk() {
   return (
@@ -51,6 +52,7 @@ function App() {
             <Route path="members" element={<AdminMembersPage />} />
             <Route path="members/:id" element={<AdminMemberDetailPage />} />
             <Route path="programs" element={<AdminProgramsPage />} />
+            <Route path="groups" element={<AdminGroupsPage />} />
           </Route>
         </Route>
         <Route path="*" element={<NotFoundPage />} />

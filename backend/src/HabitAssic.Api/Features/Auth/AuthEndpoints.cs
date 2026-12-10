@@ -84,7 +84,7 @@ public static class AuthSetup
 /// <summary>
 /// Runs after Google authenticates the member, before the session cookie is issued:
 /// rejects unverified e-mails and deactivated accounts, creates/links the user, promotes ADMIN_EMAILS
-/// (never demotes), refreshes name/photo, and writes the LOGIN audit entry (BR-9, BR-11).
+/// to SUPER_USER (never demotes), refreshes name/photo, and writes the LOGIN audit entry (BR-9, BR-11).
 /// </summary>
 public static class SignInFlow
 {
@@ -162,15 +162,15 @@ public static class SignInFlow
         }
 
         var previousRole = user.Role;
-        var promote = user.Role != Role.Admin && settings.IsBootstrapAdmin(user.Email);
-        if (promote) user.Role = Role.Admin;
+        var promote = user.Role != Role.SuperUser && settings.IsBootstrapAdmin(user.Email);
+        if (promote) user.Role = Role.SuperUser;
         if (!string.IsNullOrWhiteSpace(name) && name != user.Name) user.Name = name;
         if (!string.IsNullOrWhiteSpace(picture) && picture != user.Image) user.Image = picture;
 
         await db.SaveChangesAsync();
 
         if (promote)
-            await audit.LogAsync(LogAction.RoleChange, user.Id, new { from = previousRole.ToCode(), to = "ADMIN", reason = "ADMIN_EMAILS" });
+            await audit.LogAsync(LogAction.RoleChange, user.Id, new { from = previousRole.ToCode(), to = "SUPER_USER", reason = "ADMIN_EMAILS" });
         await audit.LogAsync(LogAction.Login, user.Id, new { provider = "google", isNewUser });
 
         // The session only carries the user id: role & active status are always read from the database.

@@ -17,7 +17,7 @@ public static class ApiError
                 ? "Akun Anda tidak aktif lagi atau sesi sudah kedaluwarsa. Silakan login kembali."
                 : "Sesi berakhir. Silakan login kembali.");
 
-    public static IResult Forbidden() => Of(StatusCodes.Status403Forbidden, "FORBIDDEN", "Anda tidak memiliki akses admin.");
+    public static IResult Forbidden(string message = "Anda tidak memiliki akses admin.") => Of(StatusCodes.Status403Forbidden, "FORBIDDEN", message);
 
     public static IResult NotFound(string message = "Data tidak ditemukan.", string code = "NOT_FOUND") =>
         Of(StatusCodes.Status404NotFound, code, message);

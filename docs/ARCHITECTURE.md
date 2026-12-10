@@ -11,8 +11,9 @@
 
 | Aktor | Deskripsi | Cara jadi aktor |
 |---|---|---|
-| **USER** | Anggota asrama | Login Google pertama kali → otomatis dibuat dengan role `USER` |
-| **ADMIN** | Management/pengurus asrama | Email terdaftar di env `ADMIN_EMAILS` (bootstrap), atau dipromosikan oleh ADMIN lain |
+| **USER** (Anggota) | Anggota satu grup | Login Google pertama kali → role `USER` tanpa grup, lalu bergabung dengan **kode undangan** grup |
+| **ADMIN** | Pengurus satu grup: anggota, program, dan monitoring **grupnya sendiri** | Dipromosikan oleh ADMIN grup itu atau SUPER_USER |
+| **SUPER_USER** | Pengelola semua grup: membuat/mengubah/menonaktifkan grup, memindahkan anggota, mengangkat admin & super user | Email di env `ADMIN_EMAILS` (bootstrap), atau dipromosikan SUPER_USER lain |
 
 ### 1.2 Functional Requirements
 
@@ -31,6 +32,9 @@
 | F-11 | Export CSV: nama, jumlah jamaah, jumlah sendiri, persentase (sesuai filter bulan) | ADMIN | 6 |
 | F-12 | Audit log: `LOGIN`, `SUBMIT_ACTIVITY` (ditambah aksi admin: `EXPORT_CSV`, `PROGRAM_*`, `ROLE_CHANGE`) | Sistem | 4–6 |
 | F-13 | Kelola role anggota (promote/demote ADMIN) — pelengkap F-10 agar admin tidak bergantung pada env | ADMIN | 6 |
+| F-15 | **Grup**: SUPER_USER membuat grup (otomatis mendapat program bawaan dan kode undangan), mengganti nama, menonaktifkan, membuat kode baru, memasukkan user tanpa grup, dan memindahkan anggota antar grup. ADMIN melihat grupnya sendiri dan kode undangannya. | SUPER_USER, ADMIN | 12 |
+| F-16 | **Gabung grup**: user tanpa grup melihat halaman "Gabung ke grup" dan memasukkan kode undangan (`XXXX-XXXX`, tidak peka huruf besar/spasi/tanda hubung). | USER | 12 |
+| F-17 | **Saling mengingatkan**: beranda anggota menampilkan "Belum lapor hari ini" per program yang dibuka hari ini — siapa saja di grup yang belum lapor (jumlah sudah lapor/total). | Semua | 12 |
 | F-14 | **Tadarus Qur'an**: admin memilih jenis program *Tadarus* dan jadwal hari dalam sepekan (default Senin); anggota mengisi bacaan *dari surah:ayat sampai surah:ayat*. Beranda menampilkan sesi berikutnya dan progres menuju khatam; admin melihat bacaan tiap anggota per sesi. | Semua | 11 |
 
 ### 1.3 Non-Functional Requirements
@@ -65,7 +69,10 @@ Aturan berikut tidak disebut eksplisit di brief. Saya tetapkan default di bawah;
 | BR-13 | **Jadwal mingguan** (`programs.scheduleDays`, ISO 1 = Senin … 7 = Ahad; kosong = setiap hari). Laporan hanya diterima pada hari terjadwal; hari di luar jadwal berstatus `OFF` dan tidak dihitung sebagai hari efektif maupun "belum isi". | Tadarus hanya Senin: anggota tidak boleh dianggap bolos pada hari Selasa–Ahad. |
 | BR-14 | **Jenis program** (`SHALAT` / `TADARUS`) tetap setelah dibuat, seperti slug. Program Shalat menerima `JAMAAH`/`SENDIRI` tanpa bacaan; Tadarus menerima `HADIR` + bacaan lengkap. Persentase Tadarus = sesi hadir ÷ sesi terjadwal. BR-2/BR-3 tetap berlaku (tanggal dari server, tanpa backfill/ubah). | Bentuk setiap laporan bergantung pada jenis; mengubahnya akan merusak riwayat. |
 | BR-15 | **Bacaan** disimpan sebagai rentang inklusif `surahFrom:ayahFrom → surahTo:ayahTo` (boleh lintas surah). Jumlah ayat, juz, dan progres khatam dihitung dari data statis mushaf (114 surah, 6.236 ayat) di `backend/…/Domain/Rules/Quran.cs` (salinan untuk form: `frontend/src/lib/quran.ts`). Form otomatis melanjutkan dari ayat setelah bacaan terakhir. Progres khatam = posisi akhir bacaan terakhir ÷ 6.236; bacaan yang sampai An-Nas 6 dihitung 1× khatam. | Tanpa tabel master surah: data mushaf tidak pernah berubah. |
-| BR-11 | Anggota yang dihitung di statistik admin = user dengan role `USER` **dan** `ADMIN` yang aktif (`isActive = true`). Admin dapat menonaktifkan anggota yang sudah keluar asrama. | Anggota alumni tidak boleh merusak persentase "belum input". |
+| BR-11 | Anggota yang dihitung di monitoring (dashboard, tabel anggota, export, dan "Belum lapor hari ini") = user aktif (`isActive = true`) **di grup itu dengan role `USER`**. ADMIN dan SUPER_USER tetap bisa mengisi laporan dan melihat statistiknya sendiri, tetapi tidak dimonitor. Admin dapat menonaktifkan anggota yang sudah keluar asrama. | Anggota alumni tidak boleh merusak persentase "belum input". |
+| BR-16 | **Grup.** Setiap user paling banyak di 1 grup (`users.group_id`), setiap program milik 1 grup (`programs.group_id`, slug unik per grup). Anggota hanya melihat program dan teman grupnya. Tanpa grup (atau grupnya nonaktif) → API anggota `403 NO_GROUP` / `GROUP_INACTIVE`; frontend menampilkan halaman gabung grup. | Data dan monitoring tiap grup terpisah; kode undangan menggantikan pendaftaran manual. |
+| BR-17 | **Lingkup akses.** ADMIN selalu dibatasi ke grupnya sendiri (anggota di luar grup → 404) dan tidak bisa memberi atau mengubah SUPER_USER. SUPER_USER memilih grup di halaman admin (header `X-Habit-Group`, disimpan di browser; default grupnya sendiri, lalu grup tertua). SUPER_USER aktif terakhir tidak bisa di-demote/dinonaktifkan (`LAST_SUPER_USER`). ADMIN yang dipindah grup kembali menjadi USER. | Admin grup tidak boleh melihat data grup lain; sistem tidak boleh kehilangan semua super user. |
+| BR-18 | **Migrasi data lama**: semua user & program yang ada masuk ke grup awal "Asrama"; ADMIN lama menjadi SUPER_USER (migration `groups`). | Tidak ada data yang hilang; pengurus lama tetap punya akses penuh. |
 
 ---
 
@@ -166,7 +173,7 @@ erDiagram
 ### 2.2 Enum
 
 ```text
-Role           : USER, ADMIN
+Role           : USER, ADMIN, SUPER_USER
 ProgramKind    : SHALAT, TADARUS
 ActivityStatus : JAMAAH, SENDIRI, HADIR
 LogAction      : LOGIN, SUBMIT_ACTIVITY, EXPORT_CSV,
@@ -322,14 +329,18 @@ sequenceDiagram
 |---|---|---|
 | `/` | — | Redirect ke `/dashboard` |
 | `/login` | Publik | Tombol "Login dengan Google" + pesan error login |
-| `/dashboard` | USER, ADMIN | Sapaan, kartu "Hari ini" per program, ringkasan bulan |
+| `/dashboard` | Semua (dengan grup) | Sapaan, daftar "Hari ini" (satu baris per program + tombol Lapor), "Belum lapor hari ini" di grup (ringkas, bisa dibuka), ringkasan bulan |
 | `/dashboard/report` · `/dashboard/report/:slug` | USER, ADMIN | Pilih program · form laporan hari ini (Shalat: status; Tadarus: surah & ayat). Di luar jadwal: info sesi berikutnya |
 | `/dashboard/stats` | USER, ADMIN | Progress ring, chart, kalender bulanan |
 | `/dashboard/history` | USER, ADMIN | Riwayat per bulan |
 | `/admin/dashboard` | ADMIN | Statistik hari ini + tren |
 | `/admin/members` | ADMIN | Tabel monitoring (search, filter bulan/status, sort, pagination) |
 | `/admin/members/:id` | ADMIN | Detail anggota + riwayat + ubah role/status |
-| `/admin/programs` | ADMIN | Tambah/ubah/aktif-nonaktif program |
+| `/admin/programs` | ADMIN | Tambah/ubah/aktif-nonaktif program (grup yang dikelola) |
+| `/admin/groups` | ADMIN, SUPER_USER | ADMIN: grupnya + kode undangan. SUPER_USER: semua grup, buat/ubah/nonaktifkan, user tanpa grup |
+
+Semua halaman `/admin` terbuka untuk ADMIN dan SUPER_USER; SUPER_USER mendapat **pemilih grup** di atas menu admin.
+User tanpa grup aktif (selain SUPER_USER) hanya melihat halaman **Gabung ke grup** setelah login.
 
 Halaman admin di-*lazy load* (chunk terpisah). State tabel (search, bulan, halaman, sort, program) disimpan di
 **URL search params** agar bisa di-bookmark dan tetap ada saat refresh.
@@ -343,8 +354,13 @@ Navigasi: bottom nav di mobile (**Beranda · Lapor · Statistik · Riwayat** + *
 | GET | `/api/health` | Publik |
 | GET | `/api/auth/login?returnUrl=` · `/api/auth/callback/google` | Publik |
 | POST | `/api/auth/logout` | Login |
-| GET | `/api/me` · `/api/home` · `/api/programs/active` · `/api/report/{slug}` · `/api/me/overview?program=&month=` | Login |
-| POST | `/api/activities` | Login |
+| GET | `/api/me` (termasuk `group`) | Login |
+| GET | `/api/home` (termasuk `reminders`) · `/api/programs/active` · `/api/report/{slug}` · `/api/me/overview?program=&month=` | Login + grup |
+| POST | `/api/activities` | Login + grup |
+| POST | `/api/me/join` `{ code }` | Login (tanpa grup) |
+| GET | `/api/admin/groups` · POST `/api/admin/groups/{id}/invite-code` | Admin (grupnya) / Super user |
+| POST · PUT · PATCH | `/api/admin/groups` · `/api/admin/groups/{id}` · `/api/admin/groups/{id}/active` | Super user |
+| GET · PATCH | `/api/admin/groups/unassigned` · `/api/admin/members/{id}/group` `{ groupId }` | Super user |
 | GET | `/api/admin/dashboard?program=` | Admin |
 | GET | `/api/admin/members?program=&month=&q=&sort=&dir=&page=&status=` · `/api/admin/members/{id}?program=&month=` | Admin |
 | PATCH | `/api/admin/members/{id}/role` · `/api/admin/members/{id}/active` | Admin |
@@ -353,15 +369,18 @@ Navigasi: bottom nav di mobile (**Beranda · Lapor · Statistik · Riwayat** + *
 | GET | `/api/admin/export?…` (CSV) | Admin |
 
 Error selalu berbentuk `{ code, message, fieldErrors? }` dengan pesan bahasa Indonesia
-(mis. `ALREADY_SUBMITTED`, `PROGRAM_CLOSED`, `VALIDATION`, `SELF_CHANGE`, `LAST_ADMIN`, `CSRF`).
+(mis. `ALREADY_SUBMITTED`, `PROGRAM_CLOSED`, `VALIDATION`, `SELF_CHANGE`, `LAST_SUPER_USER`, `NO_GROUP`, `ALREADY_IN_GROUP`, `CSRF`).
+Endpoint admin memakai grup dari `GroupScope` (ADMIN: grupnya; SUPER_USER: header `X-Habit-Group`) dan
+menyertakan `group` di respons. `GET /api/admin/programs` menjawab `{ group, programs }`.
 
 ### 4.3 Catatan Implementasi Admin
 
 | Topik | Keputusan |
 |---|---|
 | Perhitungan monitoring | Satu query anggota + satu query aktivitas bulan itu, dihitung di `Domain/Rules` dengan fungsi statistik yang **sama** dengan halaman anggota. Nyaman untuk ribuan anggota. |
-| Anggota yang dihitung | User aktif (`isActive`), role USER maupun ADMIN (BR-11), mulai dari tanggal bergabung. 20 baris per halaman. |
-| Ubah role / status | Admin tidak bisa mengubah akunnya sendiri (`SELF_CHANGE`). Admin aktif terakhir tidak bisa di-demote/dinonaktifkan (`LAST_ADMIN`). Tercatat sebagai `ROLE_CHANGE` / `USER_STATUS_CHANGE`. |
+| Anggota yang dihitung | User aktif (`isActive`) dengan role USER di grup yang dikelola (BR-11), mulai dari tanggal bergabung. 20 baris per halaman. |
+| Ubah role / status | Tidak bisa mengubah akun sendiri (`SELF_CHANGE`). ADMIN hanya mengatur USER/ADMIN di grupnya (`SUPER_USER_ONLY` untuk selebihnya); jadi ADMIN butuh grup (`NO_GROUP`). SUPER_USER aktif terakhir dilindungi (`LAST_SUPER_USER`). Tercatat sebagai `ROLE_CHANGE` / `USER_STATUS_CHANGE`. |
+| Grup | Kode undangan `XXXX-XXXX` dari 31 karakter tanpa yang mirip (0/O, 1/I/L), dibuat dengan RNG kriptografis; unik (`groups_invite_code_key`). Grup baru mendapat program bawaan dari `Features/Groups/DefaultPrograms.cs` (sama dengan `database/seed.sql`). Tercatat `GROUP_CREATE`, `GROUP_UPDATE`, `GROUP_JOIN`, `GROUP_MEMBER_CHANGE`. |
 | Program | Slug & jenis tidak dapat diubah setelah dibuat. Program yang punya laporan tidak dihapus (FK `RESTRICT`), hanya dinonaktifkan. |
 | Export CSV | Mengikuti filter tabel. UTF-8 dengan BOM, RFC 4180, sel diawali `= + - @` di-escape (anti formula injection). Tercatat `EXPORT_CSV`. |
 

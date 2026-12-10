@@ -43,7 +43,7 @@ test.describe("Anggota — beranda", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText(
       "Assalamu'alaikum, Anggota",
     );
-    const today = page.getByRole("region", { name: "Hari ini" });
+    const today = page.getByRole("region", { name: "Hari ini", exact: true });
     await expect(today.getByRole("heading", { name: "Subuh Berjamaah" })).toBeVisible();
     await expect(page.getByRole("img", { name: /^Persentase berjamaah: \d+%$/ })).toBeVisible();
   });
@@ -129,7 +129,7 @@ test.describe.serial("Anggota — lapor Subuh", () => {
     await expect(page.getByRole("button", { name: "Kirim Laporan" })).toHaveCount(0);
 
     await page.goto("/dashboard");
-    await expect(page.getByText("Anda sudah mengisi laporan hari ini")).toBeVisible();
+    await expect(page.getByText(/^Sudah lapor pukul \d{2}\.\d{2} WIB$/)).toBeVisible();
     await expect(page.getByRole("link", { name: "Isi Laporan Subuh Hari Ini" })).toHaveCount(0);
   });
 });
@@ -212,9 +212,62 @@ test.describe("Anggota — statistik & riwayat", () => {
   }
 });
 
+test.describe("Anggota — saling mengingatkan", () => {
+  test("daftar belum lapor hari ini sesuai API dan anggota grup", async ({ page }) => {
+    const run = readRun();
+    const res = await page.request.get("/api/home");
+    expect(res.ok()).toBe(true);
+    const home = (await res.json()) as {
+      group: { id: string };
+      reminders: Array<{
+        program: { slug: string };
+        total: number;
+        reported: number;
+        pending: Array<{ member: { id: string; name: string }; isSelf: boolean }>;
+      }>;
+    };
+    expect(home.group.id).toBe(run.group.id);
+    const subuh = home.reminders.find((r) => r.program.slug === PROGRAM_SLUG)!;
+    expect(subuh).toBeDefined();
+    // Active members (role USER) of the run's group; the loner may have just joined in groups.spec.
+    const members = await count(
+      `SELECT count(*) AS n FROM users WHERE group_id = $1 AND is_active AND role = 'USER'`,
+      [run.group.id],
+    );
+    expect(subuh.total).toBe(members);
+    expect(subuh.reported + subuh.pending.length).toBe(subuh.total);
+    const reportedToday = await count(
+      `SELECT count(*) AS n FROM activities a JOIN users u ON u.id = a.user_id
+        WHERE a.program_id = (SELECT id FROM programs WHERE slug = $1 AND group_id = $2)
+          AND a.date = $3::date AND u.is_active AND u.role = 'USER'`,
+      [PROGRAM_SLUG, run.group.id, todayKey()],
+    );
+    expect(subuh.reported).toBe(reportedToday);
+    // Nobody outside the group shows up.
+    const ids = subuh.pending.map((p) => p.member.id);
+    const outside = await count(
+      `SELECT count(*) AS n FROM users WHERE id = ANY($1::uuid[]) AND group_id IS DISTINCT FROM $2`,
+      [ids, run.group.id],
+    );
+    expect(outside).toBe(0);
+
+    await page.goto("/dashboard");
+    const card = page.getByTestId(`reminder-${PROGRAM_SLUG}`);
+    await expect(card).toContainText(`${subuh.reported}/${subuh.total}`);
+    // Collapsed to a summary line; the full list opens on demand.
+    await expect(card.getByRole("listitem")).toHaveCount(0);
+    await card.locator("summary").click();
+    await expect(card.getByRole("listitem")).toHaveCount(subuh.pending.length);
+    await expect(card).toContainText(`Pengisi ${run.tag} 00`);
+    // Admins and super users are not on the list.
+    await expect(card).not.toContainText(`Pengurus ${run.tag}`);
+    await expect(card).not.toContainText(`Super ${run.tag}`);
+  });
+});
+
 test.describe("Anggota — otorisasi", () => {
   test("USER tidak bisa membuka halaman admin", async ({ page }) => {
-    for (const path of ["/admin/dashboard", "/admin/members", "/admin/programs"]) {
+    for (const path of ["/admin/dashboard", "/admin/members", "/admin/programs", "/admin/groups"]) {
       await page.goto(path);
       await expect(page).toHaveURL(/\/dashboard$/);
     }
@@ -231,7 +284,7 @@ test.describe("Anggota — otorisasi", () => {
   test("menu Admin tidak tampil untuk USER", async ({ page }) => {
     await page.goto("/dashboard");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    for (const name of ["Admin", "Anggota", "Program"]) {
+    for (const name of ["Admin", "Anggota", "Program", "Grup"]) {
       await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
     }
   });

@@ -13,7 +13,7 @@ const MEMBER_PAGES = [
   "/dashboard/stats",
   "/dashboard/history",
 ];
-const ADMIN_PAGES = ["/admin/dashboard", "/admin/members", "/admin/programs"];
+const ADMIN_PAGES = ["/admin/dashboard", "/admin/members", "/admin/programs", "/admin/groups"];
 
 /** Waits until the page shows content (no loading skeleton) and no request is in flight. */
 async function settle(page: Page) {
@@ -135,5 +135,26 @@ test.describe("Kualitas — halaman admin", () => {
       );
       expect(overflow, path).toBeLessThanOrEqual(0);
     }
+  });
+});
+
+test.describe("Kualitas — super user & anggota baru", () => {
+  test.describe("super user", () => {
+    test.use({ storageState: STATE.superUser });
+    for (const path of ["/admin/groups", "/admin/members", `detail`]) {
+      test(`${path === "detail" ? "/admin/members/:id" : path} (super user) lolos audit`, async ({
+        page,
+      }) => {
+        await audit(page, path === "detail" ? `/admin/members/${readRun().target.id}` : path);
+      });
+    }
+  });
+
+  test.describe("tanpa grup", () => {
+    test.use({ storageState: STATE.loner });
+    test("halaman gabung grup lolos audit", async ({ page }) => {
+      await audit(page, "/dashboard");
+      await expect(page.getByRole("heading", { name: "Gabung ke grup" })).toBeVisible();
+    });
   });
 });

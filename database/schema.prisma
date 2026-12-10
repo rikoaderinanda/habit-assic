@@ -14,9 +14,11 @@ datasource db {
 
 // ─── Enums ──────────────────────────────────────────────────────────────────
 
+/// USER = anggota, ADMIN = admin of their own group, SUPER_USER = every group + group management.
 enum Role {
   USER
   ADMIN
+  SUPER_USER
 }
 
 /// How members report on a program. Fixed after creation: it decides the shape of each report.
@@ -42,6 +44,10 @@ enum LogAction {
   PROGRAM_UPDATE
   ROLE_CHANGE
   USER_STATUS_CHANGE
+  GROUP_CREATE
+  GROUP_UPDATE
+  GROUP_JOIN
+  GROUP_MEMBER_CHANGE
 }
 
 // ─── Identity (Auth.js) ─────────────────────────────────────────────────────
@@ -55,14 +61,18 @@ model User {
   role          Role      @default(USER)
   /// Inactive members (e.g. left the dormitory) are excluded from monitoring and cannot sign in.
   isActive      Boolean   @default(true) @map("is_active")
+  /// At most one group; NULL until the member joins with an invite code.
+  groupId       String?   @map("group_id") @db.Uuid
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  group      Group?     @relation(fields: [groupId], references: [id], onDelete: SetNull)
   accounts   Account[]
   activities Activity[]
   logs       Log[]
 
   @@index([isActive, role])
+  @@index([groupId])
   @@map("users")
 }
 
@@ -88,12 +98,32 @@ model Account {
   @@map("accounts")
 }
 
+// ─── Groups ─────────────────────────────────────────────────────────────────
+
+/// A dormitory/community: its members, its admins and its own programs.
+model Group {
+  id         String   @id @default(uuid()) @db.Uuid
+  name       String   @db.VarChar(100)
+  /// Shared by the group's admins; new members join with it. Regenerated when it leaks.
+  inviteCode String   @unique @map("invite_code") @db.VarChar(16)
+  /// Inactive groups: members cannot report and nobody can join.
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  users    User[]
+  programs Program[]
+
+  @@map("groups")
+}
+
 // ─── Program management ─────────────────────────────────────────────────────
 
 model Program {
   id           String      @id @default(uuid()) @db.Uuid
-  /// Stable identifier used in URLs, e.g. "subuh-berjamaah".
-  slug         String      @unique @db.VarChar(64)
+  groupId      String      @map("group_id") @db.Uuid
+  /// Stable identifier used in URLs, e.g. "subuh-berjamaah" — unique within the group.
+  slug         String      @db.VarChar(64)
   name         String      @db.VarChar(100)
   description  String?     @db.VarChar(500)
   active       Boolean     @default(true)
@@ -107,8 +137,11 @@ model Program {
   createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  /// Restrict: a group with programs must be deactivated, not deleted.
+  group      Group      @relation(fields: [groupId], references: [id], onDelete: Restrict)
   activities Activity[]
 
+  @@unique([groupId, slug])
   @@index([active])
   @@map("programs")
 }

@@ -45,7 +45,11 @@ test.describe("Admin — dashboard", () => {
       };
     }>(page.request, `/api/admin/dashboard?program=${PROGRAM_SLUG}`);
     expect(api.today.totalMembers).toBe(
-      await count(`SELECT count(*) AS n FROM users WHERE is_active`),
+      // Members (role USER) of the admin's own group only: admins and super users are not monitored.
+      await count(
+        `SELECT count(*) AS n FROM users WHERE is_active AND role = 'USER' AND group_id = $1`,
+        [readRun().group.id],
+      ),
     );
 
     await page.goto(`/admin/dashboard?program=${PROGRAM_SLUG}`);
@@ -196,20 +200,22 @@ test.describe.serial("Admin — aksi yang mengubah data", () => {
   test("jadikan admin lalu cabut kembali", async ({ page }) => {
     const run = readRun();
     await page.goto(`/admin/members/${run.target.id}`);
+    // A group admin cannot hand out super user rights.
+    await expect(page.getByRole("button", { name: "Jadikan super user" })).toHaveCount(0);
 
     await page.getByRole("button", { name: "Jadikan admin" }).click();
     const dialog = page.getByRole("dialog", { name: "Jadikan admin?" });
     await dialog.getByRole("button", { name: "Jadikan admin" }).click();
     await expect(
-      page.getByRole("status").filter({ hasText: "Anggota dijadikan admin." }),
+      page.getByRole("status").filter({ hasText: "Anggota dijadikan admin grup." }),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Cabut admin" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Jadikan anggota" })).toBeVisible();
     expect((await userRow(run.target.id)).role).toBe("ADMIN");
 
-    await page.getByRole("button", { name: "Cabut admin" }).click();
+    await page.getByRole("button", { name: "Jadikan anggota" }).click();
     await page
-      .getByRole("dialog", { name: "Cabut akses admin?" })
-      .getByRole("button", { name: "Cabut akses" })
+      .getByRole("dialog", { name: "Jadikan anggota?" })
+      .getByRole("button", { name: "Jadikan anggota" })
       .click();
     await expect(
       page.getByRole("status").filter({ hasText: "Akses admin dicabut." }),

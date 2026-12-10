@@ -1,7 +1,10 @@
+using HabitAssic.Api.Data;
 using HabitAssic.Api.Domain;
 using HabitAssic.Api.Domain.Rules;
 using HabitAssic.Api.Features.Shared;
 using HabitAssic.Api.Infrastructure;
+
+using Microsoft.EntityFrameworkCore;
 
 namespace HabitAssic.Api.Features.Member;
 
@@ -9,14 +12,20 @@ public static class MemberEndpoints
 {
     public static void MapMemberEndpoints(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api").RequireMember();
-
-        api.MapGet("/me", (CurrentUser current, IAppClock clock) => new
+        // Works without a group: the SPA reads `group` to show the "join with an invite code" page.
+        app.MapGet("/api/me", (CurrentUser current, IAppClock clock) =>
         {
-            User = UserDto.From(current.Required, clock),
-            Today = clock.Today,
-            TimeZone = clock.TimeZone.Id,
-        });
+            var user = current.Required;
+            return new
+            {
+                User = UserDto.From(user, clock),
+                Group = user.Group is { } g ? GroupDto.From(g) : null,
+                Today = clock.Today,
+                TimeZone = clock.TimeZone.Id,
+            };
+        }).RequireMember();
+
+        var api = app.MapGroup("/api").RequireGroupMember();
 
         api.MapGet("/home", GetHomeAsync);
         api.MapGet("/programs/active", GetActiveProgramsAsync);
@@ -25,13 +34,16 @@ public static class MemberEndpoints
         api.MapPost("/activities", SubmitActivity.HandleAsync);
     }
 
-    /// <summary>Beranda: today's state per active program, month summary + streak for the primary Shalat program.</summary>
-    private static async Task<IResult> GetHomeAsync(CurrentUser current, IAppClock clock, ProgramQueries programs, ActivityQueries activities)
+    /// <summary>
+    /// Beranda: today's state per active program, month summary + streak for the primary Shalat program,
+    /// and who in the group has not reported yet today (so members can remind each other).
+    /// </summary>
+    private static async Task<IResult> GetHomeAsync(CurrentUser current, IAppClock clock, ProgramQueries programs, ActivityQueries activities, AppDbContext db)
     {
         var user = current.Required;
         var member = MemberInfo.From(user);
         var today = clock.Today;
-        var active = await programs.ListActiveAsync();
+        var active = await programs.ListActiveAsync(current.RequiredGroup.Id);
         var shalat = active.Where(p => p.Kind == ProgramKind.Shalat).ToList();
         var primary = shalat.FirstOrDefault();
 
@@ -77,7 +89,44 @@ public static class MemberEndpoints
             });
         }
 
-        return Results.Ok(new { Today = today, Primary = primaryCard, Tadarus = tadarus, Others = others });
+        var reminders = await RemindersAsync(current.RequiredGroup, active.Where(p => p.Window.IsOpenOn(today)).ToList(), today, user.Id, db, clock);
+
+        return Results.Ok(new { Today = today, Group = GroupDto.From(current.RequiredGroup), Primary = primaryCard, Tadarus = tadarus, Others = others, Reminders = reminders });
+    }
+
+    /// <summary>
+    /// Per program open today: the group's active members (role USER, as in monitoring) who have not reported yet (name + photo only,
+    /// never anything from another group). Members who joined the app after today are not expected yet.
+    /// </summary>
+    private static async Task<List<object>> RemindersAsync(
+        Group group, List<HabitProgram> openToday, DateOnly today, Guid selfId, AppDbContext db, IAppClock clock)
+    {
+        if (openToday.Count == 0) return [];
+        var members = (await db.Users.AsNoTracking().Where(u => u.GroupId == group.Id && u.IsActive && u.Role == Role.User).ToListAsync())
+            .Select(MemberInfo.From)
+            .Where(m => clock.DateOf(m.CreatedAt) <= today)
+            .ToList();
+        members.Sort(Monitoring.CompareNames);
+
+        var programIds = openToday.Select(p => p.Id).ToList();
+        var reported = (await db.Activities.AsNoTracking()
+                .Where(a => programIds.Contains(a.ProgramId) && a.Date == today)
+                .Select(a => new { a.ProgramId, a.UserId })
+                .ToListAsync())
+            .ToLookup(a => a.ProgramId, a => a.UserId);
+
+        return openToday.Select(program =>
+        {
+            var done = reported[program.Id].ToHashSet();
+            var pending = members.Where(m => !done.Contains(m.Id)).ToList();
+            return (object)new
+            {
+                Program = ProgramDto.From(program),
+                Total = members.Count,
+                Reported = members.Count - pending.Count,
+                Pending = pending.Select(m => new { Member = UserDto.From(m, clock), IsSelf = m.Id == selfId }),
+            };
+        }).ToList();
     }
 
     /// <summary>"Lapor" tab: the active programs, with whether each one is open today.</summary>
@@ -85,7 +134,7 @@ public static class MemberEndpoints
     {
         var today = clock.Today;
         var list = new List<object>();
-        foreach (var p in await programs.ListActiveAsync())
+        foreach (var p in await programs.ListActiveAsync(current.RequiredGroup.Id))
         {
             list.Add(new
             {
@@ -99,7 +148,7 @@ public static class MemberEndpoints
 
     private static async Task<IResult> GetReportAsync(string slug, CurrentUser current, IAppClock clock, ProgramQueries programs, ActivityQueries activities)
     {
-        var program = await programs.BySlugAsync(slug);
+        var program = await programs.BySlugAsync(current.RequiredGroup.Id, slug);
         if (program is null) return ApiError.NotFound("Program tidak ditemukan.");
 
         var user = current.Required;
@@ -131,7 +180,7 @@ public static class MemberEndpoints
         var user = current.Required;
         var member = MemberInfo.From(user);
         var today = clock.Today;
-        var list = await programs.ListForUserAsync(user.Id);
+        var list = await programs.ListForUserAsync(user.Id, current.RequiredGroup.Id);
         var selected = list.FirstOrDefault(p => p.Slug == program) ?? list.FirstOrDefault();
 
         var maxMonth = MonthRef.Of(today);

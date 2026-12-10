@@ -30,14 +30,16 @@ public sealed record TadarusSessionOverview(
     IReadOnlyList<SessionPoint> Recent); // up to the last 8 sessions, oldest first
 
 /// <summary>
-/// Admin numbers. Computed in the app (one query for members, one for the activities) so they share
-/// the exact rules of the member pages. Comfortable for a few thousand members (BR-11: active only).
+/// Admin numbers for one group: its program and its current members. Computed in the app (one query for
+/// members, one for the activities) so they share the exact rules of the member pages. Comfortable for a
+/// few thousand members (BR-11: active members with role USER only). The group comes from the program.
 /// </summary>
 public sealed class MonitoringService(AppDbContext db, IAppClock clock)
 {
-    private async Task<List<MemberInfo>> MembersAsync(bool active, string? search = null)
+    private async Task<List<MemberInfo>> MembersAsync(Guid groupId, bool active, string? search = null)
     {
-        var query = db.Users.AsNoTracking().Where(u => u.IsActive == active);
+        // Only members (role USER) are monitored: the group's admins and super users run it, they are not in it.
+        var query = db.Users.AsNoTracking().Where(u => u.GroupId == groupId && u.IsActive == active && u.Role == Role.User);
         if (!string.IsNullOrWhiteSpace(search))
         {
             var pattern = $"%{EscapeLike(search.Trim())}%";
@@ -52,7 +54,7 @@ public sealed class MonitoringService(AppDbContext db, IAppClock clock)
 
     public async Task<List<MonitoringRow>> RowsAsync(HabitProgram program, MonthRef month, DateOnly today, string? search = null, bool active = true)
     {
-        var members = await MembersAsync(active, search);
+        var members = await MembersAsync(program.GroupId, active, search);
         if (members.Count == 0) return [];
 
         var ids = members.Select(m => m.Id).ToList();
@@ -70,10 +72,10 @@ public sealed class MonitoringService(AppDbContext db, IAppClock clock)
     public async Task<TodayOverview> TodayAsync(HabitProgram program, DateOnly today)
     {
         const int trendDays = 14;
-        var members = await MembersAsync(active: true);
+        var members = await MembersAsync(program.GroupId, active: true);
         var from = today.AddDays(-(trendDays - 1));
         var activities = (await db.Activities.AsNoTracking()
-            .Where(a => a.ProgramId == program.Id && a.Date >= from && a.Date <= today && a.User!.IsActive)
+            .Where(a => a.ProgramId == program.Id && a.Date >= from && a.Date <= today && a.User!.IsActive && a.User.GroupId == program.GroupId && a.User.Role == Role.User)
             .Select(a => new { a.UserId, a.Date, a.Status })
             .ToListAsync())
             .Select(a => new MemberActivity(a.UserId, a.Date, a.Status, null))
@@ -109,11 +111,11 @@ public sealed class MonitoringService(AppDbContext db, IAppClock clock)
         DateOnly? session = sessions.Count > 0 ? sessions[0] : null;
         var nextSession = window.NextOpenDay(today.AddDays(1));
 
-        var members = await MembersAsync(active: true);
+        var members = await MembersAsync(program.GroupId, active: true);
         var activities = sessions.Count == 0
             ? []
             : await db.Activities.AsNoTracking()
-                .Where(a => a.ProgramId == program.Id && sessions.Contains(a.Date) && a.User!.IsActive)
+                .Where(a => a.ProgramId == program.Id && sessions.Contains(a.Date) && a.User!.IsActive && a.User.GroupId == program.GroupId && a.User.Role == Role.User)
                 .Select(a => new { a.UserId, a.Date, a.Notes, a.CreatedAt, a.SurahFrom, a.AyahFrom, a.SurahTo, a.AyahTo })
                 .ToListAsync();
 

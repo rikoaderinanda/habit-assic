@@ -20,10 +20,31 @@ export class ApiError extends Error {
   }
 }
 
+const GROUP_KEY = "habit-group";
+
+/** The group a SUPER_USER is looking at in the admin pages (sent as X-Habit-Group; others ignore it). */
+export function selectedGroupId(): string | null {
+  try {
+    return localStorage.getItem(GROUP_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setSelectedGroupId(id: string | null) {
+  try {
+    if (id) localStorage.setItem(GROUP_KEY, id);
+    else localStorage.removeItem(GROUP_KEY);
+  } catch {
+    // storage unavailable (private mode): the server falls back to the user's own group
+  }
+}
+
 const NETWORK_MESSAGE = "Tidak dapat terhubung ke server. Periksa koneksi Anda lalu coba lagi.";
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
+  const group = selectedGroupId();
   try {
     response = await fetch(path, {
       method,
@@ -31,6 +52,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       headers: {
         Accept: "application/json",
         "X-Requested-With": "fetch",
+        ...(group && { "X-Habit-Group": group }),
         ...(body !== undefined && { "Content-Type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),

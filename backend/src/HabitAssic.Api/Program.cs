@@ -5,6 +5,7 @@ using HabitAssic.Api.Data;
 using HabitAssic.Api.Domain.Rules;
 using HabitAssic.Api.Features.Admin;
 using HabitAssic.Api.Features.Auth;
+using HabitAssic.Api.Features.Groups;
 using HabitAssic.Api.Features.Member;
 using HabitAssic.Api.Features.Shared;
 using HabitAssic.Api.Infrastructure;
@@ -57,6 +58,7 @@ services.AddDbContext<AppDbContext>(o => o.UseNpgsql(ConnectionStrings.ToNpgsql(
 
 services.AddHttpContextAccessor();
 services.AddScoped<CurrentUser>();
+services.AddScoped<GroupScope>();
 services.AddScoped<AuditLogger>();
 services.AddScoped<ProgramQueries>();
 services.AddScoped<ActivityQueries>();
@@ -132,6 +134,7 @@ app.MapGet("/api/health/ready", async (AppDbContext db, ILogger<AppDbContext> lo
 app.MapAuthEndpoints();
 app.MapMemberEndpoints();
 app.MapAdminEndpoints();
+app.MapGroupEndpoints();
 app.MapFallback("/api/{**rest}", () => ApiError.NotFound("Endpoint tidak ditemukan."));
 
 // SPA: every other route is handled by React Router.

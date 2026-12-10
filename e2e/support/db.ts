@@ -2,6 +2,7 @@
 import pg from "pg";
 
 import { databaseUrl } from "./env";
+import { readRun } from "./fixtures";
 
 // DATE columns as "YYYY-MM-DD" strings, never shifted by the machine's time zone.
 pg.types.setTypeParser(pg.types.builtins.DATE, (value) => value);
@@ -27,8 +28,8 @@ export async function activitiesOn(userId: string, date: string) {
   const { rows } = await db().query<{ status: string; notes: string | null; date: string }>(
     `SELECT a.status, a.notes, a.date
        FROM activities a JOIN programs p ON p.id = a.program_id
-      WHERE a.user_id = $1 AND a.date = $2::date AND p.slug = 'subuh-berjamaah'`,
-    [userId, date],
+      WHERE a.user_id = $1 AND a.date = $2::date AND p.slug = 'subuh-berjamaah' AND p.group_id = $3`,
+    [userId, date, readRun().group.id],
   );
   return rows;
 }
@@ -41,8 +42,8 @@ export function logCount(userId: string, action: string): Promise<number> {
 }
 
 export async function userRow(userId: string) {
-  const { rows } = await db().query<{ role: string; is_active: boolean }>(
-    `SELECT role, is_active FROM users WHERE id = $1`,
+  const { rows } = await db().query<{ role: string; is_active: boolean; group_id: string | null }>(
+    `SELECT role, is_active, group_id FROM users WHERE id = $1`,
     [userId],
   );
   return rows[0];
@@ -50,8 +51,8 @@ export async function userRow(userId: string) {
 
 export async function programActive(slug: string): Promise<boolean | undefined> {
   const { rows } = await db().query<{ active: boolean }>(
-    `SELECT active FROM programs WHERE slug = $1`,
-    [slug],
+    `SELECT active FROM programs WHERE slug = $1 AND group_id = $2`,
+    [slug, readRun().group.id],
   );
   return rows[0]?.active;
 }

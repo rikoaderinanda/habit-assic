@@ -1,5 +1,13 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, History, ShieldCheck, ShieldOff, UserCheck, UserX } from "lucide-react";
+import {
+  ArrowLeft,
+  Building2,
+  History,
+  ShieldCheck,
+  ShieldOff,
+  UserCheck,
+  UserX,
+} from "lucide-react";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
@@ -26,9 +34,9 @@ import {
 } from "@/components/ui";
 import { ApiError, api, withQuery } from "@/lib/api";
 import { formatDate, formatMonth } from "@/lib/date";
-import { displayName } from "@/lib/labels";
-import { invalidateAll } from "@/lib/queries";
-import type { MemberDetailResponse, MessageResponse, User } from "@/lib/types";
+import { ROLE_LABEL, displayName } from "@/lib/labels";
+import { invalidateAll, queryClient, useMe } from "@/lib/queries";
+import type { AdminGroup, MemberDetailResponse, MessageResponse, Role, User } from "@/lib/types";
 
 export default function AdminMemberDetailPage() {
   const { id = "" } = useParams();
@@ -94,9 +102,10 @@ export default function AdminMemberDetailPage() {
               </h1>
               <p className="truncate text-sm text-muted">{member.email}</p>
               <div className="flex flex-wrap items-center gap-1.5">
-                <Badge tone={member.role === "ADMIN" ? "solid" : "neutral"}>
-                  {member.role === "ADMIN" ? "Admin" : "Anggota"}
+                <Badge tone={member.role === "USER" ? "neutral" : "solid"}>
+                  {ROLE_LABEL[member.role]}
                 </Badge>
+                {query.data.group && <Badge tone="outline">{query.data.group.name}</Badge>}
                 {!member.isActive && <Badge tone="danger">Nonaktif</Badge>}
                 <span className="text-xs text-muted">Bergabung {formatDate(member.joinedOn)}</span>
               </div>
@@ -158,7 +167,7 @@ export default function AdminMemberDetailPage() {
 }
 
 type Pending = {
-  kind: "role" | "active";
+  kind: "role" | "active" | "group";
   title: string;
   description: string;
   confirm: string;
@@ -166,15 +175,34 @@ type Pending = {
   body: unknown;
 };
 
+const ROLE_ACTION: Record<Role, { label: string; describe: (name: string) => string }> = {
+  USER: {
+    label: "Jadikan anggota",
+    describe: (name) => `${name} tidak akan bisa membuka halaman admin lagi.`,
+  },
+  ADMIN: {
+    label: "Jadikan admin",
+    describe: (name) => `${name} akan dapat mengelola anggota dan program di grupnya sendiri.`,
+  },
+  SUPER_USER: {
+    label: "Jadikan super user",
+    describe: (name) =>
+      `${name} akan dapat mengakses semua grup, membuat grup, dan mengangkat super user lain.`,
+  },
+};
+
 function MemberControls({ member, isSelf }: { member: User; isSelf: boolean }) {
+  const me = useMe();
+  const actorIsSuper = me.data?.user.role === "SUPER_USER";
   const [pending, setPending] = useState<Pending | null>(null);
   const name = displayName(member);
   const mutation = useMutation({
     mutationFn: (p: Pending) =>
       api.patch<MessageResponse>(`/api/admin/members/${member.id}/${p.kind}`, p.body),
-    onSuccess: (res) => {
+    onSuccess: (res, p) => {
       toast.success(res.message);
       setPending(null);
+      if (p.kind === "group") void queryClient.invalidateQueries({ queryKey: ["admin-groups"] });
       void invalidateAll();
     },
     onError: (error) => {
@@ -190,62 +218,74 @@ function MemberControls({ member, isSelf }: { member: User; isSelf: boolean }) {
       </p>
     );
 
-  const isAdmin = member.role === "ADMIN";
+  // An ADMIN manages members of their own group only; super users are out of their reach.
+  if (!actorIsSuper && member.role === "SUPER_USER")
+    return (
+      <p className="text-xs text-muted sm:max-w-48 sm:text-right">
+        Akun super user hanya dapat diubah oleh super user lain.
+      </p>
+    );
+
+  const roleTargets: Role[] = actorIsSuper
+    ? (["USER", "ADMIN", "SUPER_USER"] as const).filter((r) => r !== member.role)
+    : [member.role === "ADMIN" ? "USER" : "ADMIN"];
+
   return (
-    <div className="flex flex-wrap gap-2">
-      <Button
-        variant="secondary"
-        onClick={() =>
-          setPending(
-            isAdmin
-              ? {
+    <div className="flex flex-col gap-2 sm:items-end">
+      <div className="flex flex-wrap gap-2">
+        {roleTargets.map((role) => {
+          const demote =
+            member.role === "SUPER_USER" || (member.role === "ADMIN" && role === "USER");
+          const action = ROLE_ACTION[role];
+          return (
+            <Button
+              key={role}
+              variant="secondary"
+              onClick={() =>
+                setPending({
                   kind: "role",
-                  title: "Cabut akses admin?",
-                  description: `${name} tidak akan bisa membuka halaman admin lagi.`,
-                  confirm: "Cabut akses",
-                  danger: true,
-                  body: { role: "USER" },
-                }
-              : {
-                  kind: "role",
-                  title: "Jadikan admin?",
-                  description: `${name} akan dapat melihat semua anggota, mengelola program, dan mengubah role.`,
-                  confirm: "Jadikan admin",
-                  body: { role: "ADMIN" },
-                },
-          )
-        }
-      >
-        {isAdmin ? <ShieldOff aria-hidden /> : <ShieldCheck aria-hidden />}
-        {isAdmin ? "Cabut admin" : "Jadikan admin"}
-      </Button>
-      <Button
-        variant={member.isActive ? "ghost" : "soft"}
-        className={member.isActive ? "text-danger hover:bg-danger-soft" : undefined}
-        onClick={() =>
-          setPending(
-            member.isActive
-              ? {
-                  kind: "active",
-                  title: "Nonaktifkan anggota?",
-                  description: `${name} tidak bisa login dan tidak dihitung di monitoring. Riwayat tetap tersimpan.`,
-                  confirm: "Nonaktifkan",
-                  danger: true,
-                  body: { isActive: false },
-                }
-              : {
-                  kind: "active",
-                  title: "Aktifkan kembali?",
-                  description: `${name} bisa login dan kembali dihitung di monitoring.`,
-                  confirm: "Aktifkan",
-                  body: { isActive: true },
-                },
-          )
-        }
-      >
-        {member.isActive ? <UserX aria-hidden /> : <UserCheck aria-hidden />}
-        {member.isActive ? "Nonaktifkan" : "Aktifkan"}
-      </Button>
+                  title: `${action.label}?`,
+                  description: action.describe(name),
+                  confirm: action.label,
+                  danger: demote,
+                  body: { role },
+                })
+              }
+            >
+              {demote ? <ShieldOff aria-hidden /> : <ShieldCheck aria-hidden />}
+              {action.label}
+            </Button>
+          );
+        })}
+        <Button
+          variant={member.isActive ? "ghost" : "soft"}
+          className={member.isActive ? "text-danger hover:bg-danger-soft" : undefined}
+          onClick={() =>
+            setPending(
+              member.isActive
+                ? {
+                    kind: "active",
+                    title: "Nonaktifkan anggota?",
+                    description: `${name} tidak bisa login dan tidak dihitung di monitoring. Riwayat tetap tersimpan.`,
+                    confirm: "Nonaktifkan",
+                    danger: true,
+                    body: { isActive: false },
+                  }
+                : {
+                    kind: "active",
+                    title: "Aktifkan kembali?",
+                    description: `${name} bisa login dan kembali dihitung di monitoring.`,
+                    confirm: "Aktifkan",
+                    body: { isActive: true },
+                  },
+            )
+          }
+        >
+          {member.isActive ? <UserX aria-hidden /> : <UserCheck aria-hidden />}
+          {member.isActive ? "Nonaktifkan" : "Aktifkan"}
+        </Button>
+      </div>
+      {actorIsSuper && <MoveGroup member={member} name={name} onPick={setPending} />}
 
       <ConfirmDialog
         open={pending !== null}
@@ -258,5 +298,56 @@ function MemberControls({ member, isSelf }: { member: User; isSelf: boolean }) {
         loading={mutation.isPending}
       />
     </div>
+  );
+}
+
+/** SUPER_USER: move the member to another group (an ADMIN loses the admin role on the way). */
+function MoveGroup({
+  member,
+  name,
+  onPick,
+}: {
+  member: User;
+  name: string;
+  onPick: (p: Pending) => void;
+}) {
+  const groups = useQuery({
+    queryKey: ["admin-groups"],
+    queryFn: () => api.get<AdminGroup[]>("/api/admin/groups"),
+  });
+  const others = (groups.data ?? []).filter((g) => g.id !== member.groupId && g.isActive);
+  if (others.length === 0) return null;
+
+  return (
+    <label className="flex items-center gap-2 text-sm text-muted">
+      <Building2 className="size-4" aria-hidden />
+      <select
+        aria-label={`Pindahkan ${name} ke grup lain`}
+        className="field-input h-9 w-48 text-sm"
+        value=""
+        onChange={(e) => {
+          const target = others.find((g) => g.id === e.target.value);
+          if (!target) return;
+          onPick({
+            kind: "group",
+            title: `Pindahkan ke ${target.name}?`,
+            description:
+              `${name} akan melihat program dan anggota grup ${target.name}. Riwayat laporan tetap tersimpan.` +
+              (member.role === "ADMIN" ? " Akses admin di grup lama dicabut." : ""),
+            confirm: "Pindahkan",
+            body: { groupId: target.id },
+          });
+        }}
+      >
+        <option value="" disabled>
+          Pindahkan ke grup…
+        </option>
+        {others.map((g) => (
+          <option key={g.id} value={g.id}>
+            {g.name}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

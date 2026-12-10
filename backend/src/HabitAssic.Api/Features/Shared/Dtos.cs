@@ -39,12 +39,17 @@ public sealed record ProgramDto(
         new(p.Id, p.Slug, p.Name, p.Description, p.Active, p.Kind, p.ScheduleDays, p.StartDate, p.EndDate);
 }
 
-public sealed record UserDto(Guid Id, string? Name, string Email, string? Image, Role Role, bool IsActive, DateOnly JoinedOn)
+public sealed record UserDto(Guid Id, string? Name, string Email, string? Image, Role Role, bool IsActive, DateOnly JoinedOn, Guid? GroupId)
 {
     public static UserDto From(MemberInfo m, IAppClock clock) =>
-        new(m.Id, m.Name, m.Email, m.Image, m.Role, m.IsActive, clock.DateOf(m.CreatedAt));
+        new(m.Id, m.Name, m.Email, m.Image, m.Role, m.IsActive, clock.DateOf(m.CreatedAt), m.GroupId);
 
     public static UserDto From(User u, IAppClock clock) => From(MemberInfo.From(u), clock);
+}
+
+public sealed record GroupDto(Guid Id, string Name, bool IsActive)
+{
+    public static GroupDto From(Group g) => new(g.Id, g.Name, g.IsActive);
 }
 
 /// <summary>Monthly numbers without the per-day cells (for compact cards).</summary>

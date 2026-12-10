@@ -18,7 +18,7 @@ import { ApiError, api } from "@/lib/api";
 import { formatDate } from "@/lib/date";
 import { WEEKDAYS, cn, scheduleLabel } from "@/lib/labels";
 import { invalidateAll } from "@/lib/queries";
-import type { AdminProgram, MessageResponse, Program, ProgramKind } from "@/lib/types";
+import type { AdminProgramsResponse, MessageResponse, Program, ProgramKind } from "@/lib/types";
 
 function windowLabel(start: string | null, end: string | null): string {
   if (!start && !end) return "Tanpa batas waktu";
@@ -29,7 +29,7 @@ function windowLabel(start: string | null, end: string | null): string {
 export default function AdminProgramsPage() {
   const query = useQuery({
     queryKey: ["admin-programs"],
-    queryFn: () => api.get<AdminProgram[]>("/api/admin/programs"),
+    queryFn: () => api.get<AdminProgramsResponse>("/api/admin/programs"),
   });
   const [editing, setEditing] = useState<Program | "new" | null>(null);
 
@@ -37,7 +37,7 @@ export default function AdminProgramsPage() {
     <>
       <PageHeader
         title="Kelola Program"
-        description="Program aktif muncul di beranda anggota dan bisa dilaporkan pada hari terjadwal."
+        description={`Program aktif muncul di beranda anggota${query.data?.group ? ` grup ${query.data.group.name}` : ""} dan bisa dilaporkan pada hari terjadwal.`}
         actions={
           <Button onClick={() => setEditing("new")}>
             <Plus aria-hidden />
@@ -50,7 +50,7 @@ export default function AdminProgramsPage() {
         <PageSkeleton blocks={2} />
       ) : query.isError ? (
         <QueryError error={query.error} onRetry={() => query.refetch()} />
-      ) : query.data.length === 0 ? (
+      ) : query.data.programs.length === 0 ? (
         <EmptyState
           icon={FolderKanban}
           title="Belum ada program"
@@ -58,7 +58,7 @@ export default function AdminProgramsPage() {
         />
       ) : (
         <ul className="grid gap-3">
-          {query.data.map(({ program, activityCount }) => (
+          {query.data.programs.map(({ program, activityCount }) => (
             <li key={program.id} className={cn("card p-5", !program.active && "bg-surface-2/40")}>
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 space-y-1.5">

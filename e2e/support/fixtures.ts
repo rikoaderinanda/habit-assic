@@ -14,18 +14,27 @@ export const STATE = {
   member: path.join(AUTH_DIR, "member.json"),
   admin: path.join(AUTH_DIR, "admin.json"),
   target: path.join(AUTH_DIR, "target.json"),
+  superUser: path.join(AUTH_DIR, "super.json"),
+  loner: path.join(AUTH_DIR, "loner.json"),
 };
 export const FILLER_COUNT = 21;
 export const PROGRAM_SLUG = "subuh-berjamaah";
 
 export type FixtureUser = { id: string; name: string; email: string };
 
+export type FixtureGroup = { id: string; name: string; inviteCode: string };
+
 export type RunInfo = {
   tag: string;
+  /** The run's own group (with its own default programs): every fixture user except `loner`. */
+  group: FixtureGroup;
+  superUser: FixtureUser;
+  /** Signed in, but in no group yet (joins with the invite code). */
+  loner: FixtureUser;
   member: FixtureUser;
   admin: FixtureUser;
   target: FixtureUser;
-  /** Users matching a search for `tag` (member + admin + target + fillers). */
+  /** Monitored users matching a search for `tag` (member + target + fillers; role USER only). */
   taggedMembers: number;
 };
 

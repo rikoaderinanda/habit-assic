@@ -12,6 +12,10 @@ namespace HabitAssic.Api.Features.Admin;
 public sealed record SetRoleRequest(string? Role);
 public sealed record SetActiveRequest(bool? IsActive);
 
+/// <summary>
+/// Admin pages. Everything is scoped to one group (<see cref="GroupScope"/>): an ADMIN only ever sees and
+/// changes their own group; a SUPER_USER picks the group.
+/// </summary>
 public static class AdminEndpoints
 {
     public static void MapAdminEndpoints(this IEndpointRouteBuilder app)
@@ -41,11 +45,11 @@ public static class AdminEndpoints
     };
 
     private static async Task<IResult> GetDashboardAsync(
-        string? program, ProgramQueries programs, AppDbContext db, IAppClock clock, MonitoringService monitoring)
+        string? program, GroupScope scope, ProgramQueries programs, AppDbContext db, IAppClock clock, MonitoringService monitoring)
     {
-        var view = await AdminView.ResolveAsync(program, null, programs, db, clock);
+        var view = await AdminView.ResolveAsync(await scope.GetAsync(), program, null, programs, db, clock);
         if (view.Program is not { } selected)
-            return Results.Ok(new { Programs = view.ProgramDtos, Program = (ProgramDto?)null, view.View });
+            return Results.Ok(new { Group = view.GroupDto, Programs = view.ProgramDtos, Program = (ProgramDto?)null, view.View });
 
         var today = view.View.Today;
         var isTadarus = selected.Kind == ProgramKind.Tadarus;
@@ -56,6 +60,7 @@ public static class AdminEndpoints
 
         return Results.Ok(new
         {
+            Group = view.GroupDto,
             Programs = view.ProgramDtos,
             Program = ProgramDto.From(selected),
             view.View,
@@ -69,13 +74,13 @@ public static class AdminEndpoints
 
     private static async Task<IResult> GetMembersAsync(
         string? program, string? month, string? q, string? sort, string? dir, string? page, string? status,
-        ProgramQueries programs, AppDbContext db, IAppClock clock, MonitoringService monitoring)
+        GroupScope scope, ProgramQueries programs, AppDbContext db, IAppClock clock, MonitoringService monitoring)
     {
-        var view = await AdminView.ResolveAsync(program, month, programs, db, clock);
+        var view = await AdminView.ResolveAsync(await scope.GetAsync(), program, month, programs, db, clock);
         var query = MonitoringQuery.Parse(q, sort, dir, page, status);
         var normalized = new { query.Q, Sort = query.SortCode, Dir = query.DirCode, Status = query.StatusCode };
         if (view.Program is not { } selected)
-            return Results.Ok(new { Programs = view.ProgramDtos, Program = (ProgramDto?)null, view.View, Query = normalized });
+            return Results.Ok(new { Group = view.GroupDto, Programs = view.ProgramDtos, Program = (ProgramDto?)null, view.View, Query = normalized });
 
         var rows = Monitoring.Sort(
             await monitoring.RowsAsync(selected, view.View.Month, view.View.Today, query.Q, query.Active),
@@ -84,6 +89,7 @@ public static class AdminEndpoints
 
         return Results.Ok(new
         {
+            Group = view.GroupDto,
             Programs = view.ProgramDtos,
             Program = ProgramDto.From(selected),
             view.View,
@@ -96,22 +102,30 @@ public static class AdminEndpoints
         });
     }
 
+    /// <summary>A member's month in one of their group's programs. ADMIN: members of their group only (else 404).</summary>
     private static async Task<IResult> GetMemberAsync(
-        Guid id, string? program, string? month, CurrentUser current,
+        Guid id, string? program, string? month, CurrentUser current, GroupScope scope,
         ProgramQueries programs, ActivityQueries activities, AppDbContext db, IAppClock clock)
     {
-        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id);
-        if (user is null) return ApiError.NotFound("Anggota tidak ditemukan.");
+        var user = await db.Users.AsNoTracking().Include(u => u.Group).FirstOrDefaultAsync(u => u.Id == id);
+        if (user is null || !scope.CanManage(user.GroupId)) return ApiError.NotFound("Anggota tidak ditemukan.");
 
-        var view = await AdminView.ResolveAsync(program, null, programs, db, clock);
+        var view = await AdminView.ResolveAsync(user.Group, program, null, programs, db, clock);
         var member = MemberInfo.From(user);
         var joinMonth = MonthRef.Of(clock.DateOf(user.CreatedAt));
         var resolved = MonthRef.Resolve(month, view.View.MaxMonth, joinMonth);
         var monthView = new MonthView(resolved, joinMonth, view.View.MaxMonth, view.View.Today);
-        var baseResult = new { Member = UserDto.From(member, clock), IsSelf = user.Id == current.Required.Id, Programs = view.ProgramDtos, View = monthView };
+        var baseResult = new
+        {
+            Member = UserDto.From(member, clock),
+            IsSelf = user.Id == current.Required.Id,
+            Group = view.GroupDto,
+            Programs = view.ProgramDtos,
+            View = monthView,
+        };
 
         if (view.Program is not { } selected)
-            return Results.Ok(new { baseResult.Member, baseResult.IsSelf, baseResult.Programs, Program = (ProgramDto?)null, baseResult.View });
+            return Results.Ok(new { baseResult.Member, baseResult.IsSelf, baseResult.Group, baseResult.Programs, Program = (ProgramDto?)null, baseResult.View });
 
         var (stats, monthActivities) = await activities.MemberMonthAsync(member, selected, resolved, monthView.Today);
         var tadarus = selected.Kind == ProgramKind.Tadarus
@@ -126,6 +140,7 @@ public static class AdminEndpoints
         {
             baseResult.Member,
             baseResult.IsSelf,
+            baseResult.Group,
             baseResult.Programs,
             Program = ProgramDto.From(selected),
             baseResult.View,
@@ -138,16 +153,29 @@ public static class AdminEndpoints
     {
         ["NOT_FOUND"] = "Anggota tidak ditemukan.",
         ["SELF_CHANGE"] = "Anda tidak dapat mengubah akun Anda sendiri.",
-        ["LAST_ADMIN"] = "Harus ada minimal satu admin aktif.",
+        ["LAST_SUPER_USER"] = "Harus ada minimal satu super user aktif.",
+        ["SUPER_USER_ONLY"] = "Hanya super user yang dapat mengubah akun super user.",
+        ["NO_GROUP"] = "Masukkan anggota ini ke sebuah grup terlebih dahulu.",
         ["UNCHANGED"] = "Tidak ada perubahan.",
     };
 
-    private static IResult MemberError(string code) => code == "NOT_FOUND"
-        ? ApiError.NotFound(MemberErrors[code])
-        : ApiError.Conflict(code, MemberErrors[code]);
+    public static IResult MemberError(string code) => code switch
+    {
+        "NOT_FOUND" => ApiError.NotFound(MemberErrors[code]),
+        "SUPER_USER_ONLY" => ApiError.Forbidden(MemberErrors[code]),
+        _ => ApiError.Conflict(code, MemberErrors[code]),
+    };
 
-    /// <summary>Admins cannot change their own role, and the last active admin cannot be demoted (BR-10).</summary>
-    private static async Task<IResult> SetRoleAsync(Guid id, SetRoleRequest body, CurrentUser current, AppDbContext db, AuditLogger audit)
+    /// <summary>Is <paramref name="target"/> the last active SUPER_USER? Then it cannot be demoted or deactivated.</summary>
+    public static async Task<bool> IsLastSuperUserAsync(AppDbContext db, User target) =>
+        target.IsSuperUser && await db.Users.CountAsync(u => u.Role == Role.SuperUser && u.IsActive) <= 1;
+
+    /// <summary>
+    /// Nobody changes their own role. ADMIN: members of their group, USER ⇄ ADMIN only, never a SUPER_USER.
+    /// SUPER_USER: any role, but an ADMIN needs a group and the last active SUPER_USER stays (BR-10).
+    /// </summary>
+    private static async Task<IResult> SetRoleAsync(
+        Guid id, SetRoleRequest body, CurrentUser current, GroupScope scope, AppDbContext db, AuditLogger audit)
     {
         if (!EnumCodes.TryParseCode<Role>(body.Role, out var role)) return ApiError.BadRequest();
         var actor = current.Required;
@@ -157,10 +185,11 @@ public static class AdminEndpoints
         await using (var tx = await db.Database.BeginTransactionAsync())
         {
             var target = await db.Users.FirstOrDefaultAsync(u => u.Id == id);
-            if (target is null) return MemberError("NOT_FOUND");
+            if (target is null || !scope.CanManage(target.GroupId)) return MemberError("NOT_FOUND");
+            if (!actor.IsSuperUser && (role == Role.SuperUser || target.IsSuperUser)) return MemberError("SUPER_USER_ONLY");
             if (target.Role == role) return MemberError("UNCHANGED");
-            if (target.Role == Role.Admin && await db.Users.CountAsync(u => u.Role == Role.Admin && u.IsActive) <= 1)
-                return MemberError("LAST_ADMIN");
+            if (role == Role.Admin && target.GroupId is null) return MemberError("NO_GROUP");
+            if (await IsLastSuperUserAsync(db, target)) return MemberError("LAST_SUPER_USER");
             from = target.Role;
             target.Role = role;
             await db.SaveChangesAsync();
@@ -169,11 +198,17 @@ public static class AdminEndpoints
 
         // Written after commit (see ARCHITECTURE.md §4.1).
         await audit.LogAsync(LogAction.RoleChange, actor.Id, new { targetId = id, from = from.ToCode(), to = role.ToCode() });
-        return Results.Ok(new MessageBody(role == Role.Admin ? "Anggota dijadikan admin." : "Akses admin dicabut."));
+        return Results.Ok(new MessageBody(role switch
+        {
+            Role.SuperUser => "Anggota dijadikan super user.",
+            Role.Admin => "Anggota dijadikan admin grup.",
+            _ => from == Role.SuperUser ? "Akses super user dicabut." : "Akses admin dicabut.",
+        }));
     }
 
     /// <summary>Deactivated members cannot sign in and drop out of monitoring; history is kept.</summary>
-    private static async Task<IResult> SetActiveAsync(Guid id, SetActiveRequest body, CurrentUser current, AppDbContext db, AuditLogger audit)
+    private static async Task<IResult> SetActiveAsync(
+        Guid id, SetActiveRequest body, CurrentUser current, GroupScope scope, AppDbContext db, AuditLogger audit)
     {
         if (body.IsActive is not { } isActive) return ApiError.BadRequest();
         var actor = current.Required;
@@ -182,10 +217,10 @@ public static class AdminEndpoints
         await using (var tx = await db.Database.BeginTransactionAsync())
         {
             var target = await db.Users.FirstOrDefaultAsync(u => u.Id == id);
-            if (target is null) return MemberError("NOT_FOUND");
+            if (target is null || !scope.CanManage(target.GroupId)) return MemberError("NOT_FOUND");
+            if (!actor.IsSuperUser && target.IsSuperUser) return MemberError("SUPER_USER_ONLY");
             if (target.IsActive == isActive) return MemberError("UNCHANGED");
-            if (!isActive && target.Role == Role.Admin && await db.Users.CountAsync(u => u.Role == Role.Admin && u.IsActive) <= 1)
-                return MemberError("LAST_ADMIN");
+            if (!isActive && await IsLastSuperUserAsync(db, target)) return MemberError("LAST_SUPER_USER");
             target.IsActive = isActive;
             await db.SaveChangesAsync();
             await tx.CommitAsync();
@@ -195,13 +230,16 @@ public static class AdminEndpoints
         return Results.Ok(new MessageBody(isActive ? "Anggota diaktifkan kembali." : "Anggota dinonaktifkan."));
     }
 
-    /// <summary>GET /api/admin/export?program=&amp;month=&amp;q=&amp;status=&amp;sort=&amp;dir= → the monitoring table as CSV.</summary>
+    /// <summary>GET /api/admin/export?program=&amp;month=&amp;q=&amp;status=&amp;sort=&amp;dir= → the group's monitoring table as CSV.</summary>
     private static async Task<IResult> ExportAsync(
         string? program, string? month, string? q, string? sort, string? dir, string? status,
-        CurrentUser current, ProgramQueries programs, IAppClock clock, MonitoringService monitoring, AuditLogger audit)
+        CurrentUser current, GroupScope scope, ProgramQueries programs, IAppClock clock, MonitoringService monitoring, AuditLogger audit)
     {
-        var selected = program is not null ? await programs.BySlugAsync(program) : (await programs.ListActiveAsync()).FirstOrDefault();
-        if (selected is null) return ApiError.NotFound("Program tidak ditemukan.", "PROGRAM_NOT_FOUND");
+        var group = await scope.GetAsync();
+        var selected = group is null
+            ? null
+            : program is not null ? await programs.BySlugAsync(group.Id, program) : (await programs.ListActiveAsync(group.Id)).FirstOrDefault();
+        if (group is null || selected is null) return ApiError.NotFound("Program tidak ditemukan.", "PROGRAM_NOT_FOUND");
 
         var today = clock.Today;
         var resolved = MonthRef.Resolve(month, MonthRef.Of(today));
@@ -214,7 +252,7 @@ public static class AdminEndpoints
             : Csv.Build(rows.Select(r => new object?[] { r.Member.Name ?? "", r.Member.Email, r.Jamaah, r.Sendiri, r.Missed, r.TotalInput, r.EffectiveDays, r.Percentage })
                 .Prepend(["Nama", "Email", "Jumlah Jamaah", "Jumlah Sendiri", "Belum Isi", "Total Input", "Hari Terhitung", "Persentase (%)"]));
 
-        await audit.LogAsync(LogAction.ExportCsv, current.Required.Id, new { program = selected.Slug, month = resolved.Key, rows = rows.Count });
+        await audit.LogAsync(LogAction.ExportCsv, current.Required.Id, new { groupId = group.Id, program = selected.Slug, month = resolved.Key, rows = rows.Count });
 
         return Results.File(System.Text.Encoding.UTF8.GetBytes(csv), "text/csv; charset=utf-8", $"{selected.Slug}-{resolved.Key}.csv");
     }

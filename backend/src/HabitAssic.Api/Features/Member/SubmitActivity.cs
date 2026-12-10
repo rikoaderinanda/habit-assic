@@ -44,7 +44,8 @@ public static class SubmitActivity
         errors.When(notes?.Length > NotesMaxLength, "notes", $"Catatan maksimal {NotesMaxLength} karakter");
         if (body.ProgramId is not { } programId) return ApiError.Validation(errors.Add("programId", "Program tidak valid").Errors);
 
-        var program = await db.Programs.AsNoTracking().FirstOrDefaultAsync(p => p.Id == programId);
+        // Only the programs of the member's own group (another group's program id reads as "closed").
+        var program = await db.Programs.AsNoTracking().FirstOrDefaultAsync(p => p.Id == programId && p.GroupId == user.GroupId);
         var isTadarus = program?.Kind == ProgramKind.Tadarus;
         string Closed() => isTadarus ? "Hari ini tidak ada jadwal tadarus." : "Program ini sedang tidak menerima laporan.";
         if (program is null) return ApiError.Conflict("PROGRAM_CLOSED", Closed());

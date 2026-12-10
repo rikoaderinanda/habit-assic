@@ -1,4 +1,4 @@
-import type { ActivityStatus, DayState } from "./types";
+import type { ActivityStatus, DayState, Role } from "./types";
 
 export const STATUS_LABEL: Record<ActivityStatus, string> = {
   JAMAAH: "Berjamaah",
@@ -59,3 +59,12 @@ export const displayName = (u: { name: string | null; email: string }) => u.name
 export function cn(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(" ");
 }
+
+export const ROLE_LABEL: Record<Role, string> = {
+  SUPER_USER: "Super User",
+  ADMIN: "Admin",
+  USER: "Anggota",
+};
+
+/** ADMIN (own group) or SUPER_USER (every group). */
+export const canAdminister = (role: Role) => role === "ADMIN" || role === "SUPER_USER";

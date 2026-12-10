@@ -6,11 +6,11 @@
 
 | Lapisan | Tools | Jumlah | Hasil |
 |---|---|---|---|
-| Unit backend (aturan bisnis + connection string) | xUnit | 62 test · 5 file | ✅ 62/62 |
-| Pemetaan EF Core ↔ skema DB | xUnit, opt-in `HABIT_DB_TESTS=1` | 1 test | ✅ terhadap skema hasil `db:deploy` (Oktober 2026, PostgreSQL 17 lokal) |
+| Unit backend (aturan bisnis + connection string + kode undangan) | xUnit | 72 test · 6 file | ✅ 72/72 |
+| Pemetaan EF Core ↔ skema DB | xUnit, opt-in `HABIT_DB_TESTS=1` | 1 test | ✅ terhadap salinan data produksi yang sudah dimigrasi ke grup (Desember 2026, PostgreSQL 17 lokal) |
 | Unit frontend | Vitest | 8 test · 1 file | ✅ 8/8 |
 | Statis | TypeScript strict, Prettier, .NET `TreatWarningsAsErrors` | — | ✅ bersih |
-| End-to-end | Playwright + axe-core, API .NET nyata (mode Production) + SPA build + PostgreSQL 17 lokal | 57 skenario × 2 viewport (desktop 1280 · mobile 390) | ✅ 98 lolos · 16 sengaja dilewati di mobile (Desember 2026) |
+| End-to-end | Playwright + axe-core, API .NET nyata (mode Production) + SPA build + PostgreSQL 17 lokal | 71 skenario × 2 viewport (desktop 1280 · mobile 390) | ✅ 126 lolos · 16 sengaja dilewati di mobile (Desember 2026, fitur grup) |
 
 Test unit backend adalah port dari test unit stack lama: statistik bulanan (contoh brief 30 hari · 25/4/1 · **83%**),
 anggota baru, periode program, streak, jadwal mingguan, mushaf/khatam, monitoring (search/sort/filter/halaman),
@@ -59,19 +59,22 @@ npm --prefix e2e test -- member.spec.ts  # satu file; --project=desktop, -g "<ju
 Cara kerjanya:
 
 - **Database:** hanya `E2E_DATABASE_URL` yang dipakai (bukan `DATABASE_URL` di `.env`), dan host selain localhost ditolak
-  kecuali `E2E_ALLOW_REMOTE_DB=1`. `global-setup.ts` membuat 24 user uji (`e2e<id>-…@test.local`) + riwayat 13 hari;
-  `global-teardown.ts` menghapus semuanya (termasuk log dan program yang dibuat test). Data asli tidak disentuh.
+  kecuali `E2E_ALLOW_REMOTE_DB=1`. `global-setup.ts` membuat grup uji `e2e<id> Grup Uji` (dengan program bawaannya sendiri),
+  26 user uji (`e2e<id>-…@test.local`: anggota, admin grup, super user, target, 21 pengisi, dan 1 user tanpa grup) +
+  riwayat 13 hari; `global-teardown.ts` menghapus semuanya (termasuk grup, log, dan program yang dibuat test). Data asli
+  tidak disentuh.
 - **Login tanpa Google:** [backend/tests/HabitAssic.TestSession](../backend/tests/HabitAssic.TestSession/Program.cs) menulis
   key ring Data Protection (`e2e/.keys`) sebelum API start, lalu membuat cookie `habit.session` yang sama persis dengan
   hasil login Google (claim user id saja). API tidak punya endpoint login khusus test. Redirect ke Google (redirect_uri,
   scope, PKCE) diuji tanpa benar-benar login; login Google sungguhan tetap checklist manual M1/M2.
-- **Proyek:** `desktop` (1280px) dan `mobile` (Pixel 7, 390px). Test yang mengubah data hanya jalan di desktop.
+- **Proyek:** `desktop` (1280px) dan `mobile` (Pixel 7, 390px). Test yang mengubah data hanya jalan di desktop, kecuali `groups.spec.ts` (nama grup per proyek, user tanpa grup dikembalikan setelah tiap test).
 
 | File | Isi |
 |---|---|
 | `auth.spec.ts` | Redirect ke login, 401/403 JSON, CSRF, pesan error login, OAuth redirect + PKCE, open redirect, logout |
-| `member.spec.ts` | Beranda, lapor Subuh (validasi, server tak terjangkau, simpan + cek DB/audit, duplikat 409), statistik & riwayat = API = DB, navigasi bulan, otorisasi USER |
+| `member.spec.ts` | Beranda, "Belum lapor hari ini" = API = DB (hanya anggota grup), lapor Subuh (validasi, server tak terjangkau, simpan + cek DB/audit, duplikat 409), statistik & riwayat = API = DB, navigasi bulan, otorisasi USER |
 | `admin.spec.ts` | Dashboard = API = DB, monitoring (search, halaman, sort, bulan tidak valid), angka anggota = angka admin (M4), detail, export CSV (BOM, header, audit), role, nonaktif memutus sesi (M6), akun sendiri (SELF_CHANGE), buat/nonaktifkan program |
+| `groups.spec.ts` | Gabung dengan kode undangan (kode salah, format longgar, 409 kedua kali), 403 `NO_GROUP`, admin hanya melihat grupnya (404 anggota grup lain, 403 SUPER_USER), super user membuat grup (program bawaan), memasukkan user tanpa grup, pemilih grup, menonaktifkan grup |
 | `quality.spec.ts` | axe WCAG 2.1 AA semua halaman (termasuk tema gelap), tanpa scroll horizontal (390/768/1280), tanpa error runtime, aset PWA, security header, API 404 JSON |
 
 ## Uji manual lokal tanpa Supabase
@@ -120,4 +123,4 @@ e2e/                         # Playwright: *.spec.ts, global-setup/teardown, sup
 - **Belum diuji terhadap Supabase dev & login Google sungguhan** (REFACTOR_PLAN D3b): project Supabase dev sedang tidak bisa diakses.
 - E2E memakai cookie hasil minting, bukan login Google sungguhan; checklist M1/M2 tetap manual.
 - Lapor **Tadarus** belum ada di E2E (jadwalnya mingguan, jadi hasil test akan bergantung hari); logikanya dicakup xUnit.
-- "Admin aktif terakhir tidak bisa dicabut" (`LAST_ADMIN`) diverifikasi manual, belum otomatis.
+- "Super user aktif terakhir tidak bisa dicabut" (`LAST_SUPER_USER`) belum otomatis: butuh database tanpa super user lain.

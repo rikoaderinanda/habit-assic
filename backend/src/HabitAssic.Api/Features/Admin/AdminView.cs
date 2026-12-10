@@ -9,26 +9,32 @@ namespace HabitAssic.Api.Features.Admin;
 
 public sealed record AdminProgramDto(ProgramDto Program, int ActivityCount);
 
-/// <summary>Selected program (default: first active) and month for admin pages.</summary>
+/// <summary>Selected group, program (default: first active) and month for admin pages.</summary>
 public sealed record AdminView(
+    Group? Group,
     IReadOnlyList<ProgramWithUsage> Programs,
     HabitProgram? Program,
     MonthView View)
 {
     public IReadOnlyList<ProgramDto> ProgramDtos => Programs.Select(p => ProgramDto.From(p.Program)).ToList();
+    public GroupDto? GroupDto => Group is { } g ? GroupDto.From(g) : null;
 
-    public static async Task<AdminView> ResolveAsync(string? slug, string? month, ProgramQueries programs, AppDbContext db, IAppClock clock)
+    /// <summary><paramref name="group"/> null (no group exists yet): no programs, current month only.</summary>
+    public static async Task<AdminView> ResolveAsync(Group? group, string? slug, string? month, ProgramQueries programs, AppDbContext db, IAppClock clock)
     {
         var today = clock.Today;
-        var all = await programs.ListAllWithUsageAsync();
-        var firstJoin = await db.Users.AsNoTracking().OrderBy(u => u.CreatedAt).Select(u => (DateTime?)u.CreatedAt).FirstOrDefaultAsync();
+        var all = group is null ? [] : await programs.ListAllWithUsageAsync(group.Id);
+        var firstJoin = group is null
+            ? null
+            : await db.Users.AsNoTracking().Where(u => u.GroupId == group.Id)
+                .OrderBy(u => u.CreatedAt).Select(u => (DateTime?)u.CreatedAt).FirstOrDefaultAsync();
         var program = (all.FirstOrDefault(p => p.Program.Slug == slug)
             ?? all.FirstOrDefault(p => p.Program.Active)
             ?? all.FirstOrDefault())?.Program;
 
         var maxMonth = MonthRef.Of(today);
         var minMonth = firstJoin is { } first ? MonthRef.Of(clock.DateOf(first)) : maxMonth;
-        return new AdminView(all, program, new MonthView(MonthRef.Resolve(month, maxMonth, minMonth), minMonth, maxMonth, today));
+        return new AdminView(group, all, program, new MonthView(MonthRef.Resolve(month, maxMonth, minMonth), minMonth, maxMonth, today));
     }
 }
 

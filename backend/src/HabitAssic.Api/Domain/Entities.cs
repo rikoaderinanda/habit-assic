@@ -7,7 +7,11 @@ namespace HabitAssic.Api.Domain;
 // Values are stored as UPPER_SNAKE labels in PostgreSQL enums (e.g. "SUBMIT_ACTIVITY") and
 // serialised the same way in JSON, so the database and the API speak the same codes.
 
-public enum Role { User, Admin }
+/// <summary>
+/// USER = anggota of their group. ADMIN = also manages their own group (members, programs, monitoring).
+/// SUPER_USER = every group, plus group management; may also be a member of a group to report.
+/// </summary>
+public enum Role { User, Admin, SuperUser }
 
 /// <summary>How members report on a program. Fixed after creation: it decides the shape of each report.</summary>
 public enum ProgramKind
@@ -30,6 +34,10 @@ public enum LogAction
     ProgramUpdate,
     RoleChange,
     UserStatusChange,
+    GroupCreate,
+    GroupUpdate,
+    GroupJoin,
+    GroupMemberChange,
 }
 
 public sealed class User
@@ -42,11 +50,34 @@ public sealed class User
     public Role Role { get; set; } = Role.User;
     /// <summary>Inactive members (e.g. left the dormitory) are excluded from monitoring and cannot sign in.</summary>
     public bool IsActive { get; set; } = true;
+    /// <summary>At most one group; null until the member joins with an invite code.</summary>
+    public Guid? GroupId { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 
+    public Group? Group { get; set; }
     public List<Account> Accounts { get; set; } = [];
     public List<Activity> Activities { get; set; } = [];
+
+    public bool IsSuperUser => Role == Role.SuperUser;
+    /// <summary>Can open the admin pages: an ADMIN (of their group) or a SUPER_USER.</summary>
+    public bool CanAdminister => Role is Role.Admin or Role.SuperUser;
+}
+
+/// <summary>A dormitory/community: its members, its admins and its own programs.</summary>
+public sealed class Group
+{
+    public Guid Id { get; set; }
+    public required string Name { get; set; }
+    /// <summary>"XXXX-XXXX"; new members join with it. Regenerated when it leaks.</summary>
+    public required string InviteCode { get; set; }
+    /// <summary>Inactive groups: members cannot report and nobody can join.</summary>
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+
+    public List<User> Users { get; set; } = [];
+    public List<HabitProgram> Programs { get; set; } = [];
 }
 
 /// <summary>OAuth account link (table kept from Auth.js; OAuth tokens are never stored).</summary>
@@ -66,7 +97,8 @@ public sealed class Account
 public sealed class HabitProgram
 {
     public Guid Id { get; set; }
-    /// <summary>Stable identifier used in URLs, e.g. "subuh-berjamaah".</summary>
+    public Guid GroupId { get; set; }
+    /// <summary>Stable identifier used in URLs, e.g. "subuh-berjamaah" — unique within the group.</summary>
     public required string Slug { get; set; }
     public required string Name { get; set; }
     public string? Description { get; set; }
@@ -79,6 +111,7 @@ public sealed class HabitProgram
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 
+    public Group? Group { get; set; }
     public List<Activity> Activities { get; set; } = [];
 
     public ProgramWindow Window => new(Active, StartDate, EndDate, ScheduleDays);

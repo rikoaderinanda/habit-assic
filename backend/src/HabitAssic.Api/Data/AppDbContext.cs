@@ -19,6 +19,7 @@ namespace HabitAssic.Api.Data;
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<User> Users => Set<User>();
+    public DbSet<Group> Groups => Set<Group>();
     public DbSet<Account> Accounts => Set<Account>();
     public DbSet<HabitProgram> Programs => Set<HabitProgram>();
     public DbSet<Activity> Activities => Set<Activity>();
@@ -53,9 +54,25 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.Image).HasColumnName("image");
             e.Property(x => x.Role).HasColumnName("role");
             e.Property(x => x.IsActive).HasColumnName("is_active");
+            e.Property(x => x.GroupId).HasColumnName("group_id");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.Ignore(x => x.IsSuperUser);
+            e.Ignore(x => x.CanAdminister);
             e.HasIndex(x => x.Email).IsUnique();
+            e.HasOne(x => x.Group).WithMany(g => g.Users).HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        b.Entity<Group>(e =>
+        {
+            e.ToTable("groups");
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.Name).HasColumnName("name").HasMaxLength(100);
+            e.Property(x => x.InviteCode).HasColumnName("invite_code").HasMaxLength(16);
+            e.Property(x => x.IsActive).HasColumnName("is_active");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.HasIndex(x => x.InviteCode).IsUnique().HasDatabaseName(UniqueInviteCode);
         });
 
         b.Entity<Account>(e =>
@@ -76,6 +93,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             e.ToTable("programs");
             e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.GroupId).HasColumnName("group_id");
             e.Property(x => x.Slug).HasColumnName("slug").HasMaxLength(64);
             e.Property(x => x.Name).HasColumnName("name").HasMaxLength(100);
             e.Property(x => x.Description).HasColumnName("description").HasMaxLength(500);
@@ -87,7 +105,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.Ignore(x => x.Window);
-            e.HasIndex(x => x.Slug).IsUnique();
+            e.HasIndex(x => new { x.GroupId, x.Slug }).IsUnique().HasDatabaseName(UniqueProgramSlug);
+            e.HasOne(x => x.Group).WithMany(g => g.Programs).HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<Activity>(e =>
@@ -135,6 +154,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     }
 
     public const string UniqueDailyReport = "activities_user_id_program_id_date_key";
+    public const string UniqueProgramSlug = "programs_group_id_slug_key";
+    public const string UniqueInviteCode = "groups_invite_code_key";
 
     public static bool IsUniqueViolation(DbUpdateException error, string? constraint = null) =>
         error.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg
@@ -153,8 +174,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                     if (added) { u.Id = NewId(u.Id); u.CreatedAt = now; }
                     u.UpdatedAt = now;
                     break;
+                case Group g:
+                    if (added) { g.Id = NewId(g.Id); g.CreatedAt = now; }
+                    g.UpdatedAt = now;
+                    break;
                 case HabitProgram p:
-                    if (added) { p.Id = NewId(p.Id); p.CreatedAt = now; }
+                    // A preset CreatedAt is kept: default programs of a new group are ordered by it.
+                    if (added) { p.Id = NewId(p.Id); if (p.CreatedAt == default) p.CreatedAt = now; }
                     p.UpdatedAt = now;
                     break;
                 case Activity a:

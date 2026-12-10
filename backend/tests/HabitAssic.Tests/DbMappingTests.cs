@@ -38,5 +38,8 @@ public class DbMappingTests
         // Enum comparisons are translated to the PostgreSQL enum types.
         await db.Users.CountAsync(u => u.Role == Api.Domain.Role.Admin && u.IsActive);
         await db.Activities.CountAsync(a => a.Status == Api.Domain.ActivityStatus.Hadir);
+        await db.Users.CountAsync(u => u.Role == Api.Domain.Role.SuperUser);
+        await db.Groups.AsNoTracking().Include(g => g.Programs).Take(5).ToListAsync();
+        await db.Users.AsNoTracking().Include(u => u.Group).Where(u => u.GroupId != null).Take(5).ToListAsync();
     }
 }

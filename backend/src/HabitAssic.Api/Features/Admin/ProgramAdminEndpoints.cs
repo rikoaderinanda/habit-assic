@@ -27,8 +27,16 @@ public static partial class ProgramAdminEndpoints
 {
     public static void MapProgramAdminEndpoints(this RouteGroupBuilder admin)
     {
-        admin.MapGet("/programs", async (ProgramQueries programs) =>
-            (await programs.ListAllWithUsageAsync()).Select(p => new AdminProgramDto(ProgramDto.From(p.Program), p.ActivityCount)));
+        admin.MapGet("/programs", async (GroupScope scope, ProgramQueries programs) =>
+        {
+            var group = await scope.GetAsync();
+            var list = group is null ? [] : await programs.ListAllWithUsageAsync(group.Id);
+            return Results.Ok(new
+            {
+                Group = group is null ? null : GroupDto.From(group),
+                Programs = list.Select(p => new AdminProgramDto(ProgramDto.From(p.Program), p.ActivityCount)),
+            });
+        });
 
         admin.MapPost("/programs", CreateAsync);
         admin.MapPut("/programs/{id:guid}", UpdateAsync);
@@ -65,8 +73,11 @@ public static partial class ProgramAdminEndpoints
         return errors.Any ? null : new ValidProgram(name, description.Length == 0 ? null : description, start, end, schedule!);
     }
 
-    private static async Task<IResult> CreateAsync(ProgramRequest body, CurrentUser current, AppDbContext db, AuditLogger audit)
+    /// <summary>Creates a program in the group the admin is working on (ADMIN: their own group).</summary>
+    private static async Task<IResult> CreateAsync(ProgramRequest body, CurrentUser current, GroupScope scope, AppDbContext db, AuditLogger audit)
     {
+        if (await scope.GetAsync() is not { } group) return ApiError.Conflict("NO_GROUP", "Buat grup terlebih dahulu.");
+
         var errors = new FieldErrors();
         var valid = Validate(body, errors);
 
@@ -80,6 +91,7 @@ public static partial class ProgramAdminEndpoints
 
         var program = new HabitProgram
         {
+            GroupId = group.Id,
             Slug = slug,
             Name = valid.Name,
             Description = valid.Description,
@@ -95,21 +107,21 @@ public static partial class ProgramAdminEndpoints
         }
         catch (DbUpdateException error) when (AppDbContext.IsUniqueViolation(error))
         {
-            return ApiError.Conflict("SLUG_TAKEN", "Slug sudah dipakai program lain.", new Dictionary<string, string> { ["slug"] = "Slug sudah dipakai" });
+            return ApiError.Conflict("SLUG_TAKEN", "Slug sudah dipakai program lain di grup ini.", new Dictionary<string, string> { ["slug"] = "Slug sudah dipakai" });
         }
 
-        await audit.LogAsync(LogAction.ProgramCreate, current.Required.Id, new { programId = program.Id, slug = program.Slug });
+        await audit.LogAsync(LogAction.ProgramCreate, current.Required.Id, new { programId = program.Id, groupId = group.Id, slug = program.Slug });
         return Results.Created($"/api/admin/programs/{program.Id}", new MessageBody("Program berhasil dibuat."));
     }
 
-    private static async Task<IResult> UpdateAsync(Guid id, ProgramRequest body, CurrentUser current, AppDbContext db, AuditLogger audit)
+    private static async Task<IResult> UpdateAsync(Guid id, ProgramRequest body, CurrentUser current, GroupScope scope, AppDbContext db, AuditLogger audit)
     {
         var errors = new FieldErrors();
         var valid = Validate(body, errors);
         if (valid is null) return ApiError.Validation(errors.Errors);
 
         var program = await db.Programs.FirstOrDefaultAsync(p => p.Id == id);
-        if (program is null) return ApiError.NotFound("Program tidak ditemukan.");
+        if (program is null || !scope.CanManage(program.GroupId)) return ApiError.NotFound("Program tidak ditemukan.");
 
         program.Name = valid.Name;
         program.Description = valid.Description;
@@ -122,11 +134,11 @@ public static partial class ProgramAdminEndpoints
         return Results.Ok(new MessageBody("Program berhasil diperbarui."));
     }
 
-    private static async Task<IResult> SetActiveAsync(Guid id, SetProgramActiveRequest body, CurrentUser current, AppDbContext db, AuditLogger audit)
+    private static async Task<IResult> SetActiveAsync(Guid id, SetProgramActiveRequest body, CurrentUser current, GroupScope scope, AppDbContext db, AuditLogger audit)
     {
         if (body.Active is not { } active) return ApiError.BadRequest();
         var program = await db.Programs.FirstOrDefaultAsync(p => p.Id == id);
-        if (program is null) return ApiError.NotFound("Program tidak ditemukan.");
+        if (program is null || !scope.CanManage(program.GroupId)) return ApiError.NotFound("Program tidak ditemukan.");
 
         program.Active = active;
         await db.SaveChangesAsync();

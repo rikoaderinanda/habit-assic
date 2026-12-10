@@ -2,7 +2,7 @@
 
 import type { AyahRef, Reading } from "./quran";
 
-export type Role = "USER" | "ADMIN";
+export type Role = "USER" | "ADMIN" | "SUPER_USER";
 export type ProgramKind = "SHALAT" | "TADARUS";
 export type ActivityStatus = "JAMAAH" | "SENDIRI" | "HADIR";
 export type DayState =
@@ -35,7 +35,10 @@ export type User = {
   role: Role;
   isActive: boolean;
   joinedOn: DateKey;
+  groupId: string | null;
 };
+
+export type Group = { id: string; name: string; isActive: boolean };
 
 export type Activity = {
   date: DateKey;
@@ -79,10 +82,20 @@ export type WeekBucket = { label: string; jamaah: number; sendiri: number; misse
 
 // ─── Member ────────────────────────────────────────────────────────────────
 
-export type MeResponse = { user: User; today: DateKey; timeZone: string };
+export type MeResponse = { user: User; group: Group | null; today: DateKey; timeZone: string };
+
+/** Who in the member's group has not reported a program open today (to remind each other). */
+export type Reminder = {
+  program: Program;
+  total: number;
+  reported: number;
+  pending: Array<{ member: User; isSelf: boolean }>;
+};
 
 export type HomeResponse = {
   today: DateKey;
+  group: Group;
+  reminders: Reminder[];
   primary: {
     program: Program;
     todayActivity: Activity | null;
@@ -152,6 +165,7 @@ export type DailyPoint = {
 };
 
 export type AdminDashboardResponse = {
+  group: Group | null;
   programs: Program[];
   program: Program | null;
   view: MonthView;
@@ -186,6 +200,7 @@ export type AdminDashboardResponse = {
 export type SortKey = "name" | "input" | "jamaah" | "sendiri" | "ayat" | "percentage";
 
 export type MembersResponse = {
+  group: Group | null;
   programs: Program[];
   program: Program | null;
   view: MonthView;
@@ -198,6 +213,7 @@ export type MembersResponse = {
 };
 
 export type MemberDetailResponse = {
+  group: Group | null;
   member: User;
   isSelf: boolean;
   programs: Program[];
@@ -208,5 +224,13 @@ export type MemberDetailResponse = {
 };
 
 export type AdminProgram = { program: Program; activityCount: number };
+export type AdminProgramsResponse = { group: Group | null; programs: AdminProgram[] };
+
+export type AdminGroup = Group & {
+  inviteCode: string;
+  memberCount: number;
+  programCount: number;
+  admins: Array<{ id: string; name: string | null; email: string; role: Role }>;
+};
 
 export type MessageResponse = { message: string };

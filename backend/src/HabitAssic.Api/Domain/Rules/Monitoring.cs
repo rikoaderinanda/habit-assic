@@ -2,11 +2,11 @@ using System.Globalization;
 
 namespace HabitAssic.Api.Domain.Rules;
 
-public sealed record MemberInfo(Guid Id, string? Name, string Email, string? Image, Role Role, bool IsActive, DateTime CreatedAt)
+public sealed record MemberInfo(Guid Id, string? Name, string Email, string? Image, Role Role, bool IsActive, DateTime CreatedAt, Guid? GroupId = null)
 {
     public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Email : Name.Trim();
 
-    public static MemberInfo From(User u) => new(u.Id, u.Name, u.Email, u.Image, u.Role, u.IsActive, u.CreatedAt);
+    public static MemberInfo From(User u) => new(u.Id, u.Name, u.Email, u.Image, u.Role, u.IsActive, u.CreatedAt, u.GroupId);
 }
 
 public sealed record MemberActivity(Guid UserId, DateOnly Date, ActivityStatus Status, Reading? Reading);

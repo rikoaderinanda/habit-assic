@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Building2,
   ClipboardCheck,
   FolderKanban,
   History,
@@ -13,14 +14,16 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router";
 
-import { ApiError, api } from "@/lib/api";
-import { cn, displayName } from "@/lib/labels";
+import { ApiError, api, selectedGroupId, setSelectedGroupId } from "@/lib/api";
+import { ROLE_LABEL, canAdminister, cn, displayName } from "@/lib/labels";
 import { queryClient, useMe } from "@/lib/queries";
 import { useTheme, type ThemeChoice } from "@/lib/theme";
-import type { User } from "@/lib/types";
+import type { AdminGroup, Group, User } from "@/lib/types";
+import JoinGroupPage from "@/pages/join-group";
 
 import { toast } from "./toast";
 import { Avatar, Skeleton } from "./ui";
@@ -38,6 +41,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/admin/members", label: "Anggota", icon: Users },
   { to: "/admin/programs", label: "Program", icon: FolderKanban },
+  { to: "/admin/groups", label: "Grup", icon: Building2 },
 ];
 
 export function BrandMark({ className }: { className?: string }) {
@@ -79,19 +83,23 @@ export function ProtectedLayout() {
       </div>
     );
   }
-  return <AppShell user={me.data.user} />;
+  const { user, group } = me.data;
+  // Members need an (active) group; a super user can still run the admin pages without one.
+  if ((!group || !group.isActive) && user.role !== "SUPER_USER")
+    return <JoinGroupPage user={user} group={group} />;
+  return <AppShell user={user} group={group} />;
 }
 
 export function AdminGuard() {
   const me = useMe();
-  if (me.data?.user.role !== "ADMIN") return <Navigate to="/dashboard" replace />;
+  if (!me.data || !canAdminister(me.data.user.role)) return <Navigate to="/dashboard" replace />;
   return <Outlet />;
 }
 
 // ─── Shell ─────────────────────────────────────────────────────────────────
 
-function AppShell({ user }: { user: User }) {
-  const isAdmin = user.role === "ADMIN";
+function AppShell({ user, group }: { user: User; group: Group | null }) {
+  const isAdmin = canAdminister(user.role);
   const location = useLocation();
   const inAdmin = location.pathname.startsWith("/admin");
 
@@ -131,6 +139,7 @@ function AppShell({ user }: { user: User }) {
           id="main"
           className="mx-auto w-full max-w-5xl px-4 pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 md:pt-8 md:pb-12"
         >
+          {inAdmin && user.role === "SUPER_USER" && <GroupPicker ownGroup={group} />}
           {inAdmin && <AdminTabs />}
           <Outlet />
         </main>
@@ -244,6 +253,51 @@ function AdminTabs() {
   );
 }
 
+/** SUPER_USER: which group the admin pages show (sent with every request as X-Habit-Group). */
+function GroupPicker({ ownGroup }: { ownGroup: Group | null }) {
+  const groups = useQuery({
+    queryKey: ["admin-groups"],
+    queryFn: () => api.get<AdminGroup[]>("/api/admin/groups"),
+  });
+  const [selected, setSelected] = useState(() => selectedGroupId());
+  const list = groups.data ?? [];
+  if (list.length === 0) return null;
+
+  // Same fallback as the server: the stored choice, else the own group, else the oldest one.
+  const current =
+    list.find((g) => g.id === selected)?.id ??
+    list.find((g) => g.id === ownGroup?.id)?.id ??
+    list[0].id;
+
+  const change = (id: string) => {
+    setSelectedGroupId(id);
+    setSelected(id);
+    void queryClient.resetQueries({
+      predicate: (q) => q.queryKey[0] !== "me" && q.queryKey[0] !== "admin-groups",
+    });
+  };
+
+  return (
+    <label className="mb-5 flex items-center gap-2.5 rounded-xl border bg-surface px-3 py-2 text-sm">
+      <Building2 className="size-4 shrink-0 text-primary" aria-hidden />
+      <span className="shrink-0 font-medium text-muted">Grup</span>
+      <select
+        aria-label="Pilih grup yang dikelola"
+        className="min-w-0 flex-1 bg-transparent font-semibold outline-none"
+        value={current}
+        onChange={(e) => change(e.target.value)}
+      >
+        {list.map((g) => (
+          <option key={g.id} value={g.id}>
+            {g.name}
+            {g.isActive ? "" : " (nonaktif)"}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 const THEMES: Array<{ value: ThemeChoice; label: string; icon: LucideIcon }> = [
   { value: "system", label: "Sistem", icon: Monitor },
   { value: "light", label: "Terang", icon: Sun },
@@ -282,6 +336,7 @@ function UserMenu({
     setSigningOut(true);
     try {
       await api.post("/api/auth/logout");
+      setSelectedGroupId(null);
       queryClient.clear();
       navigate("/login", { replace: true });
     } catch (error) {
@@ -312,9 +367,7 @@ function UserMenu({
         {!compact && (
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium">{displayName(user)}</span>
-            <span className="block truncate text-xs text-muted">
-              {user.role === "ADMIN" ? "Admin" : "Anggota"}
-            </span>
+            <span className="block truncate text-xs text-muted">{ROLE_LABEL[user.role]}</span>
           </span>
         )}
       </button>
