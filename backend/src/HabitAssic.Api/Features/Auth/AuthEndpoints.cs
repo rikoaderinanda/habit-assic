@@ -178,5 +178,9 @@ public static class SignInFlow
             [new Claim(ClaimTypes.NameIdentifier, user.Id.ToString())],
             CookieAuthenticationDefaults.AuthenticationScheme));
         ctx.ReturnUri = SafeRedirect.Path(ctx.ReturnUri);
+        // Without IsPersistent the cookie has no Expires and the browser drops it when it closes;
+        // ExpireTimeSpan (30 days, sliding) then only bounds the ticket, not the cookie's lifetime.
+        ctx.Properties ??= new AuthenticationProperties();
+        ctx.Properties.IsPersistent = true;
     }
 }
