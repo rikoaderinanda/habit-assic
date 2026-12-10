@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Flame, Inbox } from "lucide-react";
+import { CheckCircle2, Flame, Inbox } from "lucide-react";
+import type { CSSProperties } from "react";
 import { useSearchParams } from "react-router";
 
 import {
@@ -12,11 +13,14 @@ import {
 } from "@/components/domain";
 import { PeriodHeader } from "@/components/period-picker";
 import { PageSkeleton } from "@/components/shell";
-import { EmptyState, PageHeader } from "@/components/ui";
+import { HabitTile } from "@/components/habits";
+import { EmptyState, PageHeader, ProgressRing, Stat } from "@/components/ui";
 import { api, withQuery } from "@/lib/api";
-import { dayOfMonth, formatDate, formatMonth } from "@/lib/date";
+import { dayOfMonth, formatDate, formatDayLong, formatMonth, mondayIndex } from "@/lib/date";
+import { habitColor } from "@/lib/habits";
+import { cn, dayStateLabel, scheduleLabel } from "@/lib/labels";
 import { formatReading } from "@/lib/quran";
-import type { OverviewResponse } from "@/lib/types";
+import type { DayCell, MonthlyStats, OverviewResponse, Program, StatsSummary } from "@/lib/types";
 
 /** Shared by Statistik and Riwayat: the selected program and period (?month= or ?from=&to=) from the URL. */
 export function useOverview() {
@@ -38,7 +42,7 @@ export default function StatsPage() {
   if (query.isPending) return <PageSkeleton />;
   if (query.isError) return <QueryError error={query.error} onRetry={() => query.refetch()} />;
 
-  const { program, programs, view, stats, shalat, tadarus } = query.data;
+  const { program, programs, view, stats, shalat, tadarus, habit } = query.data;
   const period = query.data.period ?? { from: view.month, to: view.month, months: 1, perMonth: [] };
   const isRange = period.months > 1;
   const perMonth = period.perMonth;
@@ -49,7 +53,7 @@ export default function StatsPage() {
         <EmptyState
           icon={Inbox}
           title="Belum ada program"
-          description="Statistik akan muncul setelah ada program aktif."
+          description="Statistik akan muncul setelah ada program grup atau habit pribadi."
         />
       </>
     );
@@ -67,7 +71,15 @@ export default function StatsPage() {
         selected={program.slug}
       />
 
-      {tadarus ? (
+      {habit ? (
+        <HabitStats
+          program={program}
+          stats={stats}
+          streak={habit.streak}
+          isRange={isRange}
+          perMonth={perMonth.map((m) => m.stats)}
+        />
+      ) : tadarus ? (
         <>
           <TadarusSummary
             stats={stats}
@@ -220,3 +232,183 @@ export default function StatsPage() {
 const shortMonthFormat = new Intl.DateTimeFormat("id-ID", { month: "short", timeZone: "UTC" });
 /** "Okt" — a bar label in the per-month charts. */
 const shortMonth = (m: string) => shortMonthFormat.format(new Date(`${m}-01T00:00:00Z`));
+
+// ─── Personal habit ────────────────────────────────────────────────────────
+
+function HabitStats({
+  program,
+  stats,
+  streak,
+  isRange,
+  perMonth,
+}: {
+  program: Program;
+  stats: MonthlyStats;
+  streak: number;
+  isRange: boolean;
+  perMonth: StatsSummary[];
+}) {
+  const color = habitColor(program.color);
+  return (
+    <div className="space-y-4">
+      <section
+        aria-label={isRange ? "Ringkasan periode" : "Ringkasan bulan"}
+        className="grid gap-3 sm:grid-cols-[auto_1fr]"
+      >
+        <div className="card flex flex-col items-center justify-center gap-2 p-5">
+          <ProgressRing value={stats.percentage} label="Persentase selesai" sublabel="selesai" />
+          <p className="text-xs text-muted">
+            {stats.hadir} dari {stats.effectiveDays} hari terjadwal
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="card col-span-2 flex items-center gap-3 p-4">
+            <HabitTile program={program} />
+            <div className="min-w-0">
+              <p className="truncate font-semibold">{program.name}</p>
+              <p className="truncate text-xs text-muted">
+                {scheduleLabel(program.scheduleDays)}
+                {!program.active && " · diarsipkan"}
+                {program.description && ` · ${program.description}`}
+              </p>
+            </div>
+          </div>
+          <Stat label="Selesai" value={stats.hadir} hint="hari" tone="jamaah" />
+          <Stat
+            label="Rangkaian"
+            value={
+              <span className="inline-flex items-center gap-1.5">
+                <Flame className="size-5 text-warning" aria-hidden />
+                {streak}
+              </span>
+            }
+            hint="hari berturut-turut"
+          />
+        </div>
+      </section>
+
+      {isRange ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section aria-labelledby="peta-habit" className="card p-5">
+            <h2 id="peta-habit" className="font-semibold">
+              Peta kebiasaan
+            </h2>
+            <p className="mb-4 text-xs text-muted">Setiap kotak satu hari, Senin di baris atas</p>
+            <HabitHeatmap days={stats.days} color={color} />
+          </section>
+          <section
+            aria-labelledby="habit-per-bulan"
+            className="card p-5"
+            style={{ "--hc": color } as CSSProperties}
+          >
+            <h2 id="habit-per-bulan" className="font-semibold">
+              Per bulan
+            </h2>
+            <p className="mb-4 text-xs text-muted">Hari selesai dan terlewat setiap bulan</p>
+            {stats.effectiveDays > 0 ? (
+              <StackedBars
+                caption="Jumlah hari selesai dan terlewat per bulan"
+                series={[
+                  { label: "Selesai", className: "bg-[var(--hc)]" },
+                  { label: "Terlewat", className: "bg-missed" },
+                ]}
+                data={perMonth.map((m) => ({
+                  label: shortMonth(m.month),
+                  tooltip: `${formatMonth(m.month)} · ${m.percentage}% selesai`,
+                  values: [m.hadir, m.missed],
+                }))}
+              />
+            ) : (
+              <ChartEmpty>Belum ada hari yang terhitung pada periode ini.</ChartEmpty>
+            )}
+          </section>
+        </div>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section aria-labelledby="kalender" className="card p-5">
+            <h2 id="kalender" className="mb-4 font-semibold">
+              Kalender
+            </h2>
+            <MonthCalendar stats={stats} kind="HABIT" color={color} />
+          </section>
+          <section aria-labelledby="catatan-habit" className="card p-5">
+            <h2 id="catatan-habit" className="font-semibold">
+              Terakhir selesai
+            </h2>
+            <p className="mb-3 text-xs text-muted">Hari yang Anda centang bulan ini</p>
+            <RecentDone days={stats.days} />
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** GitHub-style map: one column per week (Monday on top), one square per day, done days in the habit's colour. */
+function HabitHeatmap({ days, color }: { days: DayCell[]; color: string }) {
+  const lead = days.length > 0 ? mondayIndex(days[0].date) : 0;
+  return (
+    <div className="scrollbar-none overflow-x-auto" style={{ "--hc": color } as CSSProperties}>
+      <ol
+        className="grid w-max grid-flow-col grid-rows-7 gap-[3px]"
+        aria-label="Peta kebiasaan per hari"
+      >
+        {Array.from({ length: lead }, (_, i) => (
+          <li key={`lead-${i}`} aria-hidden className="size-3.5" />
+        ))}
+        {days.map((day) => (
+          <li
+            key={day.date}
+            title={`${formatDayLong(day.date)} · ${dayStateLabel(day.state, "HABIT")}`}
+            className={cn(
+              "size-3.5 rounded-[4px]",
+              day.state === "HADIR"
+                ? "bg-[var(--hc)]"
+                : day.state === "MISSED"
+                  ? "bg-missed"
+                  : day.state === "PENDING"
+                    ? "ring-2 ring-[var(--hc)] ring-inset"
+                    : "bg-surface-2",
+            )}
+          >
+            <span className="sr-only">
+              {formatDayLong(day.date)}: {dayStateLabel(day.state, "HABIT")}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted">
+        <li className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm bg-[var(--hc)]" aria-hidden />
+          Selesai
+        </li>
+        <li className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm bg-missed" aria-hidden />
+          Terlewat
+        </li>
+        <li className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm bg-surface-2" aria-hidden />
+          Tidak terjadwal
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+function RecentDone({ days }: { days: DayCell[] }) {
+  const done = days
+    .filter((d) => d.state === "HADIR")
+    .reverse()
+    .slice(0, 6);
+  if (done.length === 0) return <ChartEmpty>Belum ada hari yang selesai bulan ini.</ChartEmpty>;
+  return (
+    <ul className="divide-y">
+      {done.map((d) => (
+        <li key={d.date} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+          {formatDayLong(d.date)}
+          <CheckCircle2 className="size-4 text-primary" aria-label="Selesai" />
+        </li>
+      ))}
+    </ul>
+  );
+}

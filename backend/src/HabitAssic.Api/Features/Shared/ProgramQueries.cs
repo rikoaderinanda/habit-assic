@@ -15,13 +15,26 @@ public sealed class ProgramQueries(AppDbContext db)
         db.Programs.AsNoTracking().Where(p => p.GroupId == groupId && p.Active).OrderBy(p => p.CreatedAt).ToListAsync();
 
     /// <summary>
-    /// The group's active programs, plus any program the member has history in (inactive ones, or the
-    /// programs of a group they were moved out of) — for the stats/history pickers.
+    /// The group's active programs (none without an active group), then the member's own habits, plus any
+    /// program the member has history in (inactive ones, or the programs of a group they were moved out of) —
+    /// for the stats/history pickers. Group programs first, then personal ones.
     /// </summary>
-    public Task<List<HabitProgram>> ListForUserAsync(Guid userId, Guid groupId) =>
+    public Task<List<HabitProgram>> ListForUserAsync(Guid userId, Guid? groupId) =>
         db.Programs.AsNoTracking()
-            .Where(p => (p.GroupId == groupId && p.Active) || p.Activities.Any(a => a.UserId == userId))
-            .OrderByDescending(p => p.GroupId == groupId && p.Active).ThenBy(p => p.CreatedAt)
+            .Where(p => (groupId != null && p.GroupId == groupId && p.Active)
+                || p.OwnerUserId == userId
+                || (p.OwnerUserId == null && p.Activities.Any(a => a.UserId == userId)))
+            .OrderByDescending(p => groupId != null && p.GroupId == groupId && p.Active)
+            .ThenBy(p => p.OwnerUserId != null)
+            .ThenByDescending(p => p.Active)
+            .ThenBy(p => p.CreatedAt)
+            .ToListAsync();
+
+    /// <summary>A member's personal habits (active first, then archived), oldest first.</summary>
+    public Task<List<HabitProgram>> ListPersonalAsync(Guid userId) =>
+        db.Programs.AsNoTracking()
+            .Where(p => p.OwnerUserId == userId)
+            .OrderByDescending(p => p.Active).ThenBy(p => p.CreatedAt)
             .ToListAsync();
 
     public Task<HabitProgram?> BySlugAsync(Guid groupId, string slug) =>

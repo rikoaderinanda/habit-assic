@@ -7,14 +7,36 @@ import { PageSkeleton } from "@/components/shell";
 import { Badge, EmptyState, PageHeader } from "@/components/ui";
 import { api } from "@/lib/api";
 import { scheduleLabel } from "@/lib/labels";
+import { useMe } from "@/lib/queries";
 import type { ActiveProgramsResponse } from "@/lib/types";
+
+import { JoinGroupCard } from "./join-group";
 
 /** "Lapor" tab: straight to the form when there is a single program, otherwise a picker. */
 export default function ReportIndexPage() {
+  const me = useMe();
+  const group = me.data?.group ?? null;
+  const hasGroup = Boolean(group?.isActive);
   const query = useQuery({
     queryKey: ["programs-active"],
     queryFn: () => api.get<ActiveProgramsResponse>("/api/programs/active"),
+    enabled: hasGroup,
   });
+
+  if (!hasGroup)
+    return (
+      <>
+        <PageHeader title="Lapor" description="Laporan program grup." />
+        <JoinGroupCard group={group} />
+        <p className="mt-4 text-sm text-muted">
+          Habit pribadi dicentang langsung di{" "}
+          <Link to="/dashboard" className="font-medium text-primary hover:underline">
+            Beranda
+          </Link>
+          .
+        </p>
+      </>
+    );
 
   if (query.isPending) return <PageSkeleton blocks={2} />;
   if (query.isError) return <QueryError error={query.error} onRetry={() => query.refetch()} />;

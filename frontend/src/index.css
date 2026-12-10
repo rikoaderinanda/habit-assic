@@ -235,6 +235,64 @@
   }
 }
 
+/* Personal habits: the tick pops, the row's ring pulses once, a small burst when every habit is done. */
+@keyframes check-pop {
+  0% {
+    transform: scale(0.6);
+  }
+  55% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes check-ring {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--hc, var(--primary)) 45%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 12px color-mix(in oklch, var(--hc, var(--primary)) 0%, transparent);
+  }
+}
+
+@keyframes burst {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(var(--r)) translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(var(--r)) translateY(-46px) scale(0.4);
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+.animate-check-pop {
+  animation:
+    check-pop 320ms cubic-bezier(0.3, 1.4, 0.5, 1),
+    check-ring 520ms ease-out;
+}
+.animate-burst {
+  animation: burst 700ms ease-out forwards;
+}
+.animate-sheet-up {
+  animation: sheet-up 220ms ease-out;
+}
+
+/* Habit tile: tinted with the habit's colour (--hc), mixed into the current surface for every theme. */
+.habit-tile {
+  background: color-mix(in oklch, var(--hc) 16%, var(--surface));
+  color: color-mix(in oklch, var(--hc) 80%, var(--text));
+}
+
 .animate-toast-in {
   animation: toast-in 180ms ease-out;
 }

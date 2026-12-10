@@ -25,12 +25,14 @@ public static class MemberEndpoints
             };
         }).RequireMember();
 
+        // Statistik & Riwayat also cover personal habits, so they work without a group.
+        app.MapGet("/api/me/overview", GetOverviewAsync).RequireMember();
+
         var api = app.MapGroup("/api").RequireGroupMember();
 
         api.MapGet("/home", GetHomeAsync);
         api.MapGet("/programs/active", GetActiveProgramsAsync);
         api.MapGet("/report/{slug}", GetReportAsync);
-        api.MapGet("/me/overview", GetOverviewAsync);
         api.MapPost("/activities", SubmitActivity.HandleAsync);
     }
 
@@ -174,13 +176,17 @@ public static class MemberEndpoints
         });
     }
 
-    /// <summary>Statistik & Riwayat: selected program + month, full per-day stats and program-specific extras.</summary>
+    /// <summary>
+    /// Statistik & Riwayat: selected program + month, full per-day stats and program-specific extras. The group's
+    /// programs (with an active group) and the member's own habits.
+    /// </summary>
     private static async Task<IResult> GetOverviewAsync(string? program, string? month, string? from, string? to, CurrentUser current, IAppClock clock, ProgramQueries programs, ActivityQueries activities)
     {
         var user = current.Required;
         var member = MemberInfo.From(user);
         var today = clock.Today;
-        var list = await programs.ListForUserAsync(user.Id, current.RequiredGroup.Id);
+        var groupId = user.Group is { IsActive: true } g ? g.Id : (Guid?)null;
+        var list = await programs.ListForUserAsync(user.Id, groupId);
         var selected = list.FirstOrDefault(p => p.Slug == program) ?? list.FirstOrDefault();
 
         var maxMonth = MonthRef.Of(today);
@@ -231,6 +237,25 @@ public static class MemberEndpoints
                     Progress = TadarusRules.ComputeProgress(readings),
                     Sessions = monthActivities.Where(a => a.Reading is not null)
                         .Select(a => new { a.Date, a.Reading, Ayat = a.Reading!.Value.Length }),
+                },
+            });
+        }
+
+        if (selected.Kind == ProgramKind.Habit)
+        {
+            var doneDays = await activities.DoneDaysAsync(user.Id, selected.Id, today);
+            return Results.Ok(new
+            {
+                Programs = programDtos,
+                Program = ProgramDto.From(selected),
+                View = view,
+                Period = period,
+                Stats = stats,
+                Habit = new
+                {
+                    Streak = selected.Active
+                        ? AttendanceStats.HabitStreak(doneDays, selected.ScheduleDays, today, clock.DateOf(selected.CreatedAt))
+                        : 0,
                 },
             });
         }

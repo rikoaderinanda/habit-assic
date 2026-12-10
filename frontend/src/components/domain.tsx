@@ -12,7 +12,7 @@ import {
   XCircle,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { ApiError } from "@/lib/api";
@@ -26,7 +26,8 @@ import {
   mondayIndex,
   number,
 } from "@/lib/date";
-import { DAY_STATE_LABEL, cn, displayName } from "@/lib/labels";
+import { habitColor, habitIcon } from "@/lib/habits";
+import { cn, dayStateLabel, displayName } from "@/lib/labels";
 import { TOTAL_AYAHS, ayahAt, formatReading, getSurah, juzOf, readingLength } from "@/lib/quran";
 import type {
   DayCell,
@@ -139,18 +140,26 @@ export function ProgramTabs({ programs, selected }: { programs: Program[]; selec
   return (
     <nav aria-label="Pilih program" className="-mx-4 mb-5 scrollbar-none overflow-x-auto px-4">
       <div className="inline-flex gap-1 rounded-xl bg-surface-2 p-1">
-        {programs.map((p) => {
+        {programs.map((p, i) => {
           const active = p.slug === selected;
+          const firstPersonal = p.personal && !programs[i - 1]?.personal && i > 0;
+          const Icon = p.personal ? habitIcon(p.icon) : null;
           return (
             <Link
               key={p.id}
+              data-first-personal={firstPersonal || undefined}
               to={searchWith({ program: p.slug, page: undefined })}
               aria-current={active ? "page" : undefined}
               className={cn(
                 "flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium whitespace-nowrap transition-colors",
                 active ? "bg-surface text-text shadow-xs" : "text-muted hover:text-text",
+                firstPersonal &&
+                  "relative ml-2 before:absolute before:-left-1.5 before:h-5 before:w-px before:bg-border-strong",
               )}
             >
+              {Icon && (
+                <Icon className="size-3.5" style={{ color: habitColor(p.color) }} aria-hidden />
+              )}
               {p.name}
               {!p.active && <span className="text-xs font-normal text-muted">(nonaktif)</span>}
             </Link>
@@ -177,9 +186,18 @@ const STATE_STYLE: Record<DayState, { icon: LucideIcon; className: string }> = {
   FUTURE: { icon: CircleDashed, className: "bg-surface-2 text-muted" },
 };
 
-/** Status is always icon + text (never colour alone). */
-export function StatusBadge({ state, className }: { state: DayState; className?: string }) {
-  const { icon: Icon, className: tone } = STATE_STYLE[state];
+/** Status is always icon + text (never colour alone). HABIT: a done day reads "Selesai". */
+export function StatusBadge({
+  state,
+  kind,
+  className,
+}: {
+  state: DayState;
+  kind?: ProgramKind;
+  className?: string;
+}) {
+  const { className: tone } = STATE_STYLE[state];
+  const Icon = kind === "HABIT" && state === "HADIR" ? CheckCircle2 : STATE_STYLE[state].icon;
   return (
     <span
       className={cn(
@@ -189,7 +207,7 @@ export function StatusBadge({ state, className }: { state: DayState; className?:
       )}
     >
       <Icon className="size-3.5" aria-hidden />
-      {DAY_STATE_LABEL[state]}
+      {dayStateLabel(state, kind)}
     </span>
   );
 }
@@ -218,25 +236,34 @@ function dayClass(state: DayState): string {
 export function MonthCalendar({
   stats,
   kind = "SHALAT",
+  color,
 }: {
   stats: MonthlyStats;
   kind?: ProgramKind;
+  /** Personal habit: done days in the habit's colour. */
+  color?: string;
 }) {
   const lead = stats.days.length > 0 ? mondayIndex(stats.days[0].date) : 0;
+  const tint = color ? ({ "--hc": color } as CSSProperties) : undefined;
   const legend: Array<[string, string]> =
     kind === "TADARUS"
       ? [
           ["bg-primary", "Hadir"],
           ["bg-missed", "Belum isi"],
         ]
-      : [
-          ["bg-primary", "Berjamaah"],
-          ["bg-sendiri", "Sendiri"],
-          ["bg-missed", "Belum isi"],
-        ];
+      : kind === "HABIT"
+        ? [
+            [color ? "bg-[var(--hc)]" : "bg-primary", "Selesai"],
+            ["bg-missed", "Belum"],
+          ]
+        : [
+            ["bg-primary", "Berjamaah"],
+            ["bg-sendiri", "Sendiri"],
+            ["bg-missed", "Belum isi"],
+          ];
 
   return (
-    <div>
+    <div style={tint}>
       <div className="grid grid-cols-7 gap-1.5 text-center" aria-hidden>
         {WEEK_HEAD.map((d) => (
           <span key={d} className="pb-1 text-[11px] font-medium text-muted">
@@ -251,11 +278,13 @@ export function MonthCalendar({
         {stats.days.map((day) => (
           <li
             key={day.date}
-            title={`${formatDayLong(day.date)} · ${DAY_STATE_LABEL[day.state]}`}
-            aria-label={`${formatDayLong(day.date)}: ${DAY_STATE_LABEL[day.state]}`}
+            title={`${formatDayLong(day.date)} · ${dayStateLabel(day.state, kind)}`}
+            aria-label={`${formatDayLong(day.date)}: ${dayStateLabel(day.state, kind)}`}
             className={cn(
               "flex aspect-square items-center justify-center rounded-lg text-sm tabular-nums",
               dayClass(day.state),
+              color && day.state === "HADIR" && "bg-[var(--hc)] text-white",
+              color && day.state === "PENDING" && "ring-[var(--hc)]",
             )}
           >
             {dayOfMonth(day.date)}
@@ -286,7 +315,7 @@ const LISTED = new Set<DayState>(["JAMAAH", "SENDIRI", "HADIR", "MISSED", "PENDI
 export const historyDays = (stats: MonthlyStats) =>
   stats.days.filter((d) => LISTED.has(d.state)).reverse();
 
-export function HistoryList({ days }: { days: DayCell[] }) {
+export function HistoryList({ days, kind }: { days: DayCell[]; kind?: ProgramKind }) {
   return (
     <ul className="card divide-y overflow-hidden">
       {days.map((day) => (
@@ -307,7 +336,7 @@ export function HistoryList({ days }: { days: DayCell[] }) {
               </p>
             )}
           </div>
-          <StatusBadge state={day.state} />
+          <StatusBadge state={day.state} kind={kind} />
         </li>
       ))}
     </ul>

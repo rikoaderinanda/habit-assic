@@ -43,7 +43,7 @@ test.describe("Anggota — beranda", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText(
       "Assalamu'alaikum, Anggota",
     );
-    const today = page.getByRole("region", { name: "Hari ini", exact: true });
+    const today = page.getByRole("region", { name: /^Program grup/ });
     await expect(today.getByRole("heading", { name: "Subuh Berjamaah" })).toBeVisible();
     await expect(page.getByRole("img", { name: /^Persentase berjamaah: \d+%$/ })).toBeVisible();
   });

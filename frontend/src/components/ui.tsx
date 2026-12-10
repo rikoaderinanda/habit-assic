@@ -258,6 +258,7 @@ export function Dialog({
   children,
   footer,
   className,
+  sheet,
 }: {
   open: boolean;
   onClose: () => void;
@@ -266,6 +267,8 @@ export function Dialog({
   children?: ReactNode;
   footer?: ReactNode;
   className?: string;
+  /** On phones: a bottom sheet (full width, anchored to the bottom, slides up). Centered from sm up. */
+  sheet?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -286,11 +289,19 @@ export function Dialog({
       className={cn(
         "m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl border bg-surface p-0 text-text shadow-xl",
         "max-h-[calc(100dvh-2rem)] backdrop:bg-transparent",
+        sheet &&
+          "max-sm:animate-sheet-up max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none max-sm:pb-[env(safe-area-inset-bottom)]",
         className,
       )}
     >
       {open && (
         <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
+          {sheet && (
+            <span
+              aria-hidden
+              className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-border-strong sm:hidden"
+            />
+          )}
           <div className="px-5 pt-5 pb-3">
             <h2 id={titleId} className="text-lg font-semibold">
               {title}

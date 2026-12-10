@@ -135,6 +135,25 @@ public static class AttendanceStats
         return streak;
     }
 
+    /// <summary>
+    /// Personal habit: consecutive scheduled days done, ending today — or yesterday while today is not done yet
+    /// (same grace as <see cref="JamaahStreak"/>). Days off the weekly schedule neither count nor break it;
+    /// the walk stops at <paramref name="notBefore"/> (the day the habit was created). Looks back up to one year.
+    /// </summary>
+    public static int HabitStreak(IEnumerable<DateOnly> doneDays, IReadOnlyList<int> scheduleDays, DateOnly today, DateOnly notBefore)
+    {
+        var done = doneDays.ToHashSet();
+        var schedule = new ProgramWindow(true, null, null, scheduleDays);
+        var cursor = done.Contains(today) ? today : today.AddDays(-1);
+        var streak = 0;
+        for (var i = 0; i < 366 && cursor >= notBefore; i++, cursor = cursor.AddDays(-1))
+        {
+            if (done.Contains(cursor)) streak++;
+            else if (schedule.IsScheduledOn(cursor)) break;
+        }
+        return streak;
+    }
+
     /// <summary>Split the month into 7-day buckets (1–7, 8–14, …) for the weekly chart.</summary>
     public static List<WeekBucket> WeeklyBuckets(MonthlyStats stats)
     {

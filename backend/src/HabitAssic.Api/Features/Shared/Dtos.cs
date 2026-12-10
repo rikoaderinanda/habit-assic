@@ -33,10 +33,14 @@ public sealed record ProgramDto(
     ProgramKind Kind,
     IReadOnlyList<int> ScheduleDays,
     DateOnly? StartDate,
-    DateOnly? EndDate)
+    DateOnly? EndDate,
+    bool Personal,
+    string? Icon,
+    string? Color)
 {
     public static ProgramDto From(HabitProgram p) =>
-        new(p.Id, p.Slug, p.Name, p.Description, p.Active, p.Kind, p.ScheduleDays, p.StartDate, p.EndDate);
+        new(p.Id, p.Slug, p.Name, p.Description, p.Active, p.Kind, p.ScheduleDays, p.StartDate, p.EndDate,
+            p.IsPersonal, p.Icon, p.Color);
 }
 
 public sealed record UserDto(Guid Id, string? Name, string Email, string? Image, Role Role, bool IsActive, DateOnly JoinedOn, Guid? GroupId)

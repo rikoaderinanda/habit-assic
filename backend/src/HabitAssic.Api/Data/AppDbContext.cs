@@ -94,6 +94,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.ToTable("programs");
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.GroupId).HasColumnName("group_id");
+            e.Property(x => x.OwnerUserId).HasColumnName("owner_user_id");
+            e.Property(x => x.Icon).HasColumnName("icon").HasMaxLength(32);
+            e.Property(x => x.Color).HasColumnName("color").HasMaxLength(16);
             e.Property(x => x.Slug).HasColumnName("slug").HasMaxLength(64);
             e.Property(x => x.Name).HasColumnName("name").HasMaxLength(100);
             e.Property(x => x.Description).HasColumnName("description").HasMaxLength(500);
@@ -105,8 +108,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.Ignore(x => x.Window);
+            e.Ignore(x => x.IsPersonal);
             e.HasIndex(x => new { x.GroupId, x.Slug }).IsUnique().HasDatabaseName(UniqueProgramSlug);
+            e.HasIndex(x => new { x.OwnerUserId, x.Slug }).IsUnique().HasFilter("owner_user_id IS NOT NULL").HasDatabaseName(UniquePersonalSlug);
             e.HasOne(x => x.Group).WithMany(g => g.Programs).HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerUserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<Activity>(e =>
@@ -155,6 +161,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public const string UniqueDailyReport = "activities_user_id_program_id_date_key";
     public const string UniqueProgramSlug = "programs_group_id_slug_key";
+    public const string UniquePersonalSlug = "programs_owner_user_id_slug_key";
     public const string UniqueInviteCode = "groups_invite_code_key";
 
     public static bool IsUniqueViolation(DbUpdateException error, string? constraint = null) =>

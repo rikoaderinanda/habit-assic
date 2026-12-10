@@ -85,7 +85,9 @@ public static partial class ProgramAdminEndpoints
         errors.When(slug.Length < 3, "slug", "Slug minimal 3 karakter")
               .When(slug.Length > 64, "slug", "Slug maksimal 64 karakter")
               .When(!SlugPattern().IsMatch(slug), "slug", "Gunakan huruf kecil, angka, dan tanda hubung");
-        var kindOk = EnumCodes.TryParseCode<ProgramKind>(body.Kind, out var kind);
+        errors.When(slug.StartsWith(HabitRules.SlugPrefix), "slug", $"Slug tidak boleh diawali \"{HabitRules.SlugPrefix}\" (dipakai habit pribadi)");
+        // HABIT is for personal habits only: group monitoring knows Shalat and Tadarus.
+        var kindOk = EnumCodes.TryParseCode<ProgramKind>(body.Kind, out var kind) && kind != ProgramKind.Habit;
         errors.When(!kindOk, "kind", "Pilih jenis program");
         if (errors.Any || valid is null) return ApiError.Validation(errors.Errors);
 
@@ -120,7 +122,8 @@ public static partial class ProgramAdminEndpoints
         var valid = Validate(body, errors);
         if (valid is null) return ApiError.Validation(errors.Errors);
 
-        var program = await db.Programs.FirstOrDefaultAsync(p => p.Id == id);
+        // Personal habits (no group) are never managed here, not even by a super user.
+        var program = await db.Programs.FirstOrDefaultAsync(p => p.Id == id && p.GroupId != null);
         if (program is null || !scope.CanManage(program.GroupId)) return ApiError.NotFound("Program tidak ditemukan.");
 
         program.Name = valid.Name;
@@ -137,7 +140,7 @@ public static partial class ProgramAdminEndpoints
     private static async Task<IResult> SetActiveAsync(Guid id, SetProgramActiveRequest body, CurrentUser current, GroupScope scope, AppDbContext db, AuditLogger audit)
     {
         if (body.Active is not { } active) return ApiError.BadRequest();
-        var program = await db.Programs.FirstOrDefaultAsync(p => p.Id == id);
+        var program = await db.Programs.FirstOrDefaultAsync(p => p.Id == id && p.GroupId != null);
         if (program is null || !scope.CanManage(program.GroupId)) return ApiError.NotFound("Program tidak ditemukan.");
 
         program.Active = active;

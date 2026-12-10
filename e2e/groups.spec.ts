@@ -14,14 +14,23 @@ test.describe("Grup — anggota tanpa grup", () => {
   test.use({ storageState: STATE.loner });
   test.afterEach(resetLoner);
 
-  test("API anggota menolak sebelum bergabung (403 NO_GROUP)", async ({ page }) => {
-    for (const path of ["/api/home", "/api/me/overview", `/api/report/${PROGRAM_SLUG}`]) {
+  test("API grup menolak sebelum bergabung (403 NO_GROUP), habit pribadi tetap terbuka", async ({
+    page,
+  }) => {
+    for (const path of ["/api/home", "/api/programs/active", `/api/report/${PROGRAM_SLUG}`]) {
       const res = await page.request.get(path);
       expect(res.status(), path).toBe(403);
       expect((await res.json()).code, path).toBe("NO_GROUP");
     }
     const me = await (await page.request.get("/api/me")).json();
     expect(me.group).toBeNull();
+    // Statistik & Riwayat and personal habits work without a group (no group programs listed).
+    const overview = await page.request.get("/api/me/overview");
+    expect(overview.ok()).toBe(true);
+    expect((await overview.json()).programs.every((p: { personal: boolean }) => p.personal)).toBe(
+      true,
+    );
+    expect((await page.request.get("/api/me/habits")).ok()).toBe(true);
   });
 
   test("kode salah ditolak, kode benar membuka beranda grup", async ({ page }) => {

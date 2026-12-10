@@ -121,6 +121,8 @@ export async function removeTagged(prefix: string) {
   const users = `SELECT id FROM users WHERE email LIKE $1 || '%@test.local'`;
   const groups = `SELECT id FROM groups WHERE name LIKE $1 || '%' AND name ~ '^e2e[0-9a-z]+ '`;
   await db().query(`DELETE FROM logs WHERE user_id IN (${users})`, [prefix]);
+  // Activities first: personal habits go with their owner, and a program with activities is RESTRICTed.
+  await db().query(`DELETE FROM activities WHERE user_id IN (${users})`, [prefix]);
   await db().query(`DELETE FROM users WHERE id IN (${users})`, [prefix]);
   await db().query(
     `DELETE FROM activities WHERE program_id IN (SELECT id FROM programs WHERE group_id IN (${groups}))`,

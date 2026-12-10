@@ -12,6 +12,7 @@ const MEMBER_PAGES = [
   "/dashboard/report/subuh-berjamaah",
   "/dashboard/stats",
   "/dashboard/history",
+  "/dashboard/habits",
 ];
 const ADMIN_PAGES = ["/admin/dashboard", "/admin/members", "/admin/programs", "/admin/groups"];
 

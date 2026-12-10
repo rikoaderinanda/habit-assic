@@ -3,6 +3,7 @@ import { BookOpen, CheckCircle2, ChevronRight, Flame, Inbox, Users } from "lucid
 import { Link } from "react-router";
 
 import { QueryError, StatusBadge } from "@/components/domain";
+import { PersonalHabits } from "@/components/habits";
 import { PageSkeleton } from "@/components/shell";
 import { Avatar, EmptyState, LinkButton, ProgressRing, useDocumentTitle } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -16,6 +17,7 @@ import {
 import { cn, displayName, reportCtaLabel } from "@/lib/labels";
 import { useMe } from "@/lib/queries";
 import { formatAyah, formatReading } from "@/lib/quran";
+import { JoinGroupCard } from "./join-group";
 import type {
   Activity,
   DateKey,
@@ -36,7 +38,13 @@ type TodayItem = {
 export default function HomePage() {
   useDocumentTitle("Beranda");
   const me = useMe();
-  const home = useQuery({ queryKey: ["home"], queryFn: () => api.get<HomeResponse>("/api/home") });
+  const group = me.data?.group ?? null;
+  const hasGroup = Boolean(group?.isActive);
+  const home = useQuery({
+    queryKey: ["home"],
+    queryFn: () => api.get<HomeResponse>("/api/home"),
+    enabled: hasGroup,
+  });
 
   const user = me.data?.user;
   const firstName = (user?.name ?? user?.email ?? "").split(" ")[0];
@@ -50,6 +58,15 @@ export default function HomePage() {
     </header>
   );
 
+  // No (active) group: how to join one, and the personal habits, which work without a group.
+  if (!hasGroup)
+    return (
+      <div className="space-y-6">
+        {greeting}
+        <JoinGroupCard group={group} />
+        <PersonalHabits />
+      </div>
+    );
   if (home.isPending)
     return (
       <>
@@ -59,10 +76,11 @@ export default function HomePage() {
     );
   if (home.isError)
     return (
-      <>
+      <div className="space-y-6">
         {greeting}
         <QueryError error={home.error} onRetry={() => home.refetch()} />
-      </>
+        <PersonalHabits />
+      </div>
     );
 
   const { primary, tadarus, others, today, reminders } = home.data;
@@ -85,14 +103,15 @@ export default function HomePage() {
 
   if (items.length === 0) {
     return (
-      <>
+      <div className="space-y-6">
         {greeting}
         <EmptyState
           icon={Inbox}
-          title="Belum ada program aktif"
-          description="Pengurus asrama belum membuka program. Silakan cek kembali nanti."
+          title="Belum ada program grup"
+          description="Pengurus belum membuka program grup. Silakan cek kembali nanti."
         />
-      </>
+        <PersonalHabits />
+      </div>
     );
   }
 
@@ -101,8 +120,11 @@ export default function HomePage() {
       {greeting}
 
       <section aria-labelledby="hari-ini">
-        <h2 id="hari-ini" className="mb-2 text-sm font-semibold text-muted">
-          Hari ini
+        <h2 id="hari-ini" className="mb-2 flex items-center gap-2 text-sm font-semibold text-muted">
+          Program grup
+          <span className="truncate rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium">
+            {home.data.group.name}
+          </span>
         </h2>
         <ul className="card divide-y">
           {items.map((item) => (
@@ -110,6 +132,8 @@ export default function HomePage() {
           ))}
         </ul>
       </section>
+
+      <PersonalHabits />
 
       {reminders.length > 0 && <Reminders reminders={reminders} />}
 

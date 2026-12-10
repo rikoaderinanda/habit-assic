@@ -12,6 +12,7 @@ import {
   Monitor,
   Sparkles,
   Moon,
+  ListChecks,
   ShieldCheck,
   Sun,
   Users,
@@ -26,18 +27,25 @@ import { ROLE_LABEL, canAdminister, cn, displayName } from "@/lib/labels";
 import { queryClient, useMe } from "@/lib/queries";
 import { useTheme, type ThemeChoice } from "@/lib/theme";
 import type { AdminGroup, Group, User } from "@/lib/types";
-import JoinGroupPage from "@/pages/join-group";
 
 import { toast } from "./toast";
 import { Avatar, Skeleton } from "./ui";
 
-type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean };
+/** `desktopOnly`: sidebar only (the phone bottom bar keeps four tabs; Beranda links to it). */
+type NavItem = {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  end?: boolean;
+  desktopOnly?: boolean;
+};
 
 const MEMBER_NAV: NavItem[] = [
   { to: "/dashboard", label: "Beranda", icon: House, end: true },
   { to: "/dashboard/report", label: "Lapor", icon: ClipboardCheck },
   { to: "/dashboard/stats", label: "Statistik", icon: BarChart3 },
   { to: "/dashboard/history", label: "Riwayat", icon: History },
+  { to: "/dashboard/habits", label: "Habit Saya", icon: ListChecks, desktopOnly: true },
 ];
 
 const ADMIN_NAV: NavItem[] = [
@@ -86,10 +94,9 @@ export function ProtectedLayout() {
       </div>
     );
   }
+  // Without an (active) group the app still opens: personal habits work, and Beranda / Lapor show how
+  // to join a group instead of the group's programs.
   const { user, group } = me.data;
-  // Members need an (active) group; a super user can still run the admin pages without one.
-  if ((!group || !group.isActive) && user.role !== "SUPER_USER")
-    return <JoinGroupPage user={user} group={group} />;
   return <AppShell user={user} group={group} />;
 }
 
@@ -187,9 +194,10 @@ function NavGroup({ title, items }: { title?: string; items: NavItem[] }) {
 }
 
 function BottomNav({ isAdmin }: { isAdmin: boolean }) {
+  const member = MEMBER_NAV.filter((item) => !item.desktopOnly);
   const items: NavItem[] = isAdmin
-    ? [...MEMBER_NAV, { to: "/admin", label: "Admin", icon: ShieldCheck }]
-    : MEMBER_NAV;
+    ? [...member, { to: "/admin", label: "Admin", icon: ShieldCheck }]
+    : member;
   return (
     <nav
       aria-label="Navigasi utama"

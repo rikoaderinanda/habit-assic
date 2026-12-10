@@ -3,7 +3,8 @@
 import type { AyahRef, Reading } from "./quran";
 
 export type Role = "USER" | "ADMIN" | "SUPER_USER";
-export type ProgramKind = "SHALAT" | "TADARUS";
+/** HABIT: a member's personal habit (never a group program). */
+export type ProgramKind = "SHALAT" | "TADARUS" | "HABIT";
 export type ActivityStatus = "JAMAAH" | "SENDIRI" | "HADIR";
 export type DayState =
   "JAMAAH" | "SENDIRI" | "HADIR" | "MISSED" | "PENDING" | "OUTSIDE" | "OFF" | "FUTURE";
@@ -25,6 +26,11 @@ export type Program = {
   scheduleDays: number[];
   startDate: DateKey | null;
   endDate: DateKey | null;
+  /** A personal habit of the signed-in member (private). */
+  personal: boolean;
+  /** Personal habits: icon and colour keys (see lib/habits.ts). */
+  icon: string | null;
+  color: string | null;
 };
 
 export type User = {
@@ -139,11 +145,42 @@ export type OverviewResponse = {
   period?: Period & { perMonth: Array<{ stats: StatsSummary; ayat: number }> };
   stats?: MonthlyStats;
   shalat?: { streak: number; weekly: WeekBucket[] };
+  habit?: { streak: number };
   tadarus?: {
     monthAyahs: number;
     progress: TadarusProgress;
     sessions: Array<{ date: DateKey; reading: Reading; ayat: number }>;
   };
+};
+
+// ─── Personal habits ──────────────────────────────────────────────────────
+
+export type HabitDay = { canCheck: boolean; done: boolean };
+
+export type HabitItem = {
+  habit: Program;
+  createdOn: DateKey;
+  today: HabitDay;
+  yesterday: HabitDay;
+  streak: number;
+  month: StatsSummary;
+};
+
+export type HabitsResponse = {
+  today: DateKey;
+  yesterday: DateKey;
+  /** Maximum number of active habits. */
+  limit: number;
+  /** Active habits first, then archived ones. */
+  habits: HabitItem[];
+};
+
+export type HabitInput = {
+  name: string;
+  description: string;
+  icon: string;
+  color: string;
+  scheduleDays: number[];
 };
 
 // ─── Admin ─────────────────────────────────────────────────────────────────

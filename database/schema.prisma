@@ -27,9 +27,11 @@ enum ProgramKind {
   SHALAT
   /// Tadarus Qur'an: status HADIR + the passage read (surah:ayat → surah:ayat).
   TADARUS
+  /// Personal habit: status HADIR ("selesai"), nothing else.
+  HABIT
 }
 
-/// JAMAAH / SENDIRI for SHALAT programs, HADIR for TADARUS programs.
+/// JAMAAH / SENDIRI for SHALAT programs, HADIR for TADARUS and HABIT programs.
 enum ActivityStatus {
   JAMAAH
   SENDIRI
@@ -70,6 +72,7 @@ model User {
   accounts   Account[]
   activities Activity[]
   logs       Log[]
+  habits     Program[]  @relation("PersonalPrograms")
 
   @@index([isActive, role])
   @@index([groupId])
@@ -119,10 +122,18 @@ model Group {
 
 // ─── Program management ─────────────────────────────────────────────────────
 
+/// A group program, or a member's personal habit: exactly one of groupId / ownerUserId is set
+/// (CHECK programs_owner_check). Personal slugs are unique per member (partial unique index
+/// programs_owner_user_id_slug_key, see migration 20261212090000_personal_habits).
 model Program {
   id           String      @id @default(uuid()) @db.Uuid
-  groupId      String      @map("group_id") @db.Uuid
-  /// Stable identifier used in URLs, e.g. "subuh-berjamaah" — unique within the group.
+  groupId      String?     @map("group_id") @db.Uuid
+  /// Personal habit of this member (private: never shown to admins).
+  ownerUserId  String?     @map("owner_user_id") @db.Uuid
+  /// Personal habits only: icon key and colour key chosen by the member.
+  icon         String?     @db.VarChar(32)
+  color        String?     @db.VarChar(16)
+  /// Stable identifier used in URLs, e.g. "subuh-berjamaah" — unique within the group (or the member).
   slug         String      @db.VarChar(64)
   name         String      @db.VarChar(100)
   description  String?     @db.VarChar(500)
@@ -138,7 +149,8 @@ model Program {
   updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   /// Restrict: a group with programs must be deactivated, not deleted.
-  group      Group      @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  group      Group?     @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  owner      User?      @relation("PersonalPrograms", fields: [ownerUserId], references: [id], onDelete: Cascade)
   activities Activity[]
 
   @@unique([groupId, slug])

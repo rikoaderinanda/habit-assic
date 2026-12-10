@@ -9,6 +9,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router";
 import { AdminGuard, PageSkeleton, ProtectedLayout } from "./components/shell";
 import { Toaster } from "./components/toast";
 import { queryClient } from "./lib/queries";
+import HabitsPage from "./pages/habits";
 import HistoryPage from "./pages/history";
 import HomePage from "./pages/home";
 import LoginPage from "./pages/login";
@@ -44,6 +45,7 @@ function App() {
           <Route path="report/:slug" element={<ReportPage />} />
           <Route path="stats" element={<StatsPage />} />
           <Route path="history" element={<HistoryPage />} />
+          <Route path="habits" element={<HabitsPage />} />
         </Route>
         <Route path="/admin" element={<AdminGuard />}>
           <Route element={<AdminChunk />}>

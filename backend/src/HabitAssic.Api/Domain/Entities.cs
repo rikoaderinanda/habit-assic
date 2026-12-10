@@ -20,9 +20,11 @@ public enum ProgramKind
     Shalat,
     /// <summary>Tadarus Qur'an: status HADIR + the passage read (surah:ayat → surah:ayat).</summary>
     Tadarus,
+    /// <summary>Personal habit: status HADIR ("selesai"), nothing else. Never a group program.</summary>
+    Habit,
 }
 
-/// <summary>JAMAAH / SENDIRI for SHALAT programs, HADIR for TADARUS programs.</summary>
+/// <summary>JAMAAH / SENDIRI for SHALAT programs, HADIR for TADARUS and HABIT programs.</summary>
 public enum ActivityStatus { Jamaah, Sendiri, Hadir }
 
 public enum LogAction
@@ -94,11 +96,20 @@ public sealed class Account
     public User? User { get; set; }
 }
 
+/// <summary>
+/// A group program, or a member's personal habit: exactly one of <see cref="GroupId"/> /
+/// <see cref="OwnerUserId"/> is set (CHECK constraint). Personal habits are private to their owner.
+/// </summary>
 public sealed class HabitProgram
 {
     public Guid Id { get; set; }
-    public Guid GroupId { get; set; }
-    /// <summary>Stable identifier used in URLs, e.g. "subuh-berjamaah" — unique within the group.</summary>
+    public Guid? GroupId { get; set; }
+    /// <summary>Personal habit of this member.</summary>
+    public Guid? OwnerUserId { get; set; }
+    /// <summary>Personal habits: icon and colour keys chosen by the member.</summary>
+    public string? Icon { get; set; }
+    public string? Color { get; set; }
+    /// <summary>Stable identifier used in URLs, e.g. "subuh-berjamaah" — unique within the group (or member).</summary>
     public required string Slug { get; set; }
     public required string Name { get; set; }
     public string? Description { get; set; }
@@ -115,6 +126,8 @@ public sealed class HabitProgram
     public List<Activity> Activities { get; set; } = [];
 
     public ProgramWindow Window => new(Active, StartDate, EndDate, ScheduleDays);
+
+    public bool IsPersonal => OwnerUserId is not null;
 }
 
 public sealed class Activity

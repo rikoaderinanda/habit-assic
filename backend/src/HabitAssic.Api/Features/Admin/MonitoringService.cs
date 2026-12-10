@@ -49,12 +49,16 @@ public sealed class MonitoringService(AppDbContext db, IAppClock clock)
         return users.Select(MemberInfo.From).ToList();
     }
 
+    /// <summary>Monitoring covers group programs only; personal habits are never passed here.</summary>
+    private static Guid GroupOf(HabitProgram program) =>
+        program.GroupId ?? throw new InvalidOperationException("Monitoring covers group programs only.");
+
     private static string EscapeLike(string value) =>
         value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
     public async Task<List<MonitoringRow>> RowsAsync(HabitProgram program, MonthRef month, DateOnly today, string? search = null, bool active = true)
     {
-        var members = await MembersAsync(program.GroupId, active, search);
+        var members = await MembersAsync(GroupOf(program), active, search);
         if (members.Count == 0) return [];
 
         var ids = members.Select(m => m.Id).ToList();
@@ -76,7 +80,7 @@ public sealed class MonitoringService(AppDbContext db, IAppClock clock)
     {
         var last = month.LastDay < today ? month.LastDay : today;
         if (last < month.FirstDay) return [];
-        var members = await MembersAsync(program.GroupId, active: true);
+        var members = await MembersAsync(GroupOf(program), active: true);
         var activities = (await db.Activities.AsNoTracking()
             .Where(a => a.ProgramId == program.Id && a.Date >= month.FirstDay && a.Date <= last
                 && a.User!.IsActive && a.User.GroupId == program.GroupId && a.User.Role == Role.User)
@@ -91,7 +95,7 @@ public sealed class MonitoringService(AppDbContext db, IAppClock clock)
     public async Task<TodayOverview> TodayAsync(HabitProgram program, DateOnly today)
     {
         const int trendDays = 14;
-        var members = await MembersAsync(program.GroupId, active: true);
+        var members = await MembersAsync(GroupOf(program), active: true);
         var from = today.AddDays(-(trendDays - 1));
         var activities = (await db.Activities.AsNoTracking()
             .Where(a => a.ProgramId == program.Id && a.Date >= from && a.Date <= today && a.User!.IsActive && a.User.GroupId == program.GroupId && a.User.Role == Role.User)
@@ -130,7 +134,7 @@ public sealed class MonitoringService(AppDbContext db, IAppClock clock)
         DateOnly? session = sessions.Count > 0 ? sessions[0] : null;
         var nextSession = window.NextOpenDay(today.AddDays(1));
 
-        var members = await MembersAsync(program.GroupId, active: true);
+        var members = await MembersAsync(GroupOf(program), active: true);
         var activities = sessions.Count == 0
             ? []
             : await db.Activities.AsNoTracking()

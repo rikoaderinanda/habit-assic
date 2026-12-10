@@ -14,7 +14,7 @@ export default function HistoryPage() {
   if (query.isPending) return <PageSkeleton blocks={1} />;
   if (query.isError) return <QueryError error={query.error} onRetry={() => query.refetch()} />;
 
-  const { program, programs, view, stats, tadarus } = query.data;
+  const { program, programs, view, stats, tadarus, habit } = query.data;
   if (!program || !stats) {
     return (
       <>
@@ -22,7 +22,7 @@ export default function HistoryPage() {
         <EmptyState
           icon={Inbox}
           title="Belum ada program"
-          description="Riwayat akan muncul setelah ada program aktif."
+          description="Riwayat akan muncul setelah ada program grup atau habit pribadi."
         />
       </>
     );
@@ -60,7 +60,11 @@ export default function HistoryPage() {
       ) : (
         <>
           <p className="mb-3 text-sm text-muted">
-            {tadarus ? (
+            {habit ? (
+              <>
+                {strong(stats.hadir)} hari selesai · {strong(stats.missed)} terlewat
+              </>
+            ) : tadarus ? (
               <>
                 {strong(stats.hadir)} sesi hadir · {strong(stats.missed)} belum isi ·{" "}
                 {strong(number(tadarus.monthAyahs))} ayat
@@ -77,12 +81,12 @@ export default function HistoryPage() {
               {[...byMonth].map(([month, monthDays]) => (
                 <section key={month} aria-label={formatMonth(month)}>
                   <h2 className="mb-2 text-sm font-semibold text-muted">{formatMonth(month)}</h2>
-                  <HistoryList days={monthDays} />
+                  <HistoryList days={monthDays} kind={program.kind} />
                 </section>
               ))}
             </div>
           ) : (
-            <HistoryList days={days} />
+            <HistoryList days={days} kind={program.kind} />
           )}
         </>
       )}

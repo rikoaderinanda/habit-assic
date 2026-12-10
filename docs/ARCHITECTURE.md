@@ -345,7 +345,8 @@ User tanpa grup aktif (selain SUPER_USER) hanya melihat halaman **Gabung ke grup
 Halaman admin di-*lazy load* (chunk terpisah). State tabel (search, bulan, halaman, sort, program) disimpan di
 **URL search params** agar bisa di-bookmark dan tetap ada saat refresh.
 
-Navigasi: bottom nav di mobile (**Beranda · Lapor · Statistik · Riwayat** + **Admin**), sidebar mulai `md`.
+Navigasi: bottom nav di mobile (**Beranda · Lapor · Statistik · Riwayat** + **Admin**), sidebar mulai `md`
+(+ **Habit Saya**; di mobile lewat tombol kelola di bagian Habit pribadi di Beranda).
 
 ### 4.2 API
 
@@ -355,7 +356,11 @@ Navigasi: bottom nav di mobile (**Beranda · Lapor · Statistik · Riwayat** + *
 | GET | `/api/auth/login?returnUrl=` · `/api/auth/callback/google` | Publik |
 | POST | `/api/auth/logout` | Login |
 | GET | `/api/me` (termasuk `group`) | Login |
-| GET | `/api/home` (termasuk `reminders`) · `/api/programs/active` · `/api/report/{slug}` · `/api/me/overview?program=&month=` · `?program=&from=&to=` | Login + grup |
+| GET | `/api/home` (termasuk `reminders`) · `/api/programs/active` · `/api/report/{slug}` | Login + grup |
+| GET | `/api/me/overview?program=&month=` · `?program=&from=&to=` (program grup aktif + habit pribadi) | Login |
+| GET · POST | `/api/me/habits` (habit pribadi: hari ini, kemarin, streak, bulan ini) | Login |
+| PUT · PATCH · DELETE | `/api/me/habits/{id}` · `/api/me/habits/{id}/active` `{ active }` · DELETE hanya tanpa riwayat | Login (pemilik) |
+| PUT · DELETE | `/api/me/habits/{id}/days/{yyyy-MM-dd}` (centang / batal; hanya hari ini & kemarin) | Login (pemilik) |
 | POST | `/api/activities` | Login + grup |
 | POST | `/api/me/join` `{ code }` | Login (tanpa grup) |
 | GET | `/api/admin/groups` · POST `/api/admin/groups/{id}/invite-code` | Admin (grupnya) / Super user |
@@ -369,7 +374,14 @@ Navigasi: bottom nav di mobile (**Beranda · Lapor · Statistik · Riwayat** + *
 | GET | `/api/admin/export?…` (CSV, ikut `month` atau `from`/`to`) | Admin |
 
 Error selalu berbentuk `{ code, message, fieldErrors? }` dengan pesan bahasa Indonesia
-(mis. `ALREADY_SUBMITTED`, `PROGRAM_CLOSED`, `VALIDATION`, `SELF_CHANGE`, `LAST_SUPER_USER`, `NO_GROUP`, `ALREADY_IN_GROUP`, `CSRF`).
+(mis. `ALREADY_SUBMITTED`, `PROGRAM_CLOSED`, `VALIDATION`, `SELF_CHANGE`, `LAST_SUPER_USER`, `NO_GROUP`, `ALREADY_IN_GROUP`, `CSRF`,
+`HABIT_LIMIT`, `HAS_HISTORY`, `DAY_CLOSED`).
+
+**Habit pribadi** memakai tabel `programs` yang sama: `owner_user_id` terisi dan `group_id` kosong (CHECK: tepat satu),
+`kind = HABIT`, laporan `HADIR` = selesai. Privat: semua query grup/monitoring/CSV menyaring `group_id`, endpoint admin
+menolak program tanpa grup, dan `/api/me/habits` hanya melayani pemiliknya (milik orang lain = 404). Maksimal 10 habit aktif;
+slug berawalan `habit-` (dilarang untuk program grup) agar tidak bentrok di pemilih program. Tanpa grup, anggota tetap bisa
+memakai habit pribadi (Beranda menampilkan kartu gabung grup).
 Endpoint admin memakai grup dari `GroupScope` (ADMIN: grupnya; SUPER_USER: header `X-Habit-Group`) dan
 menyertakan `group` di respons. `GET /api/admin/programs` menjawab `{ group, programs }`.
 

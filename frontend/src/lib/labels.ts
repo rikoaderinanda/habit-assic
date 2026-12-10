@@ -1,4 +1,4 @@
-import type { ActivityStatus, DayState, Role } from "./types";
+import type { ActivityStatus, DayState, ProgramKind, Role } from "./types";
 
 export const STATUS_LABEL: Record<ActivityStatus, string> = {
   JAMAAH: "Berjamaah",
@@ -16,6 +16,10 @@ export const DAY_STATE_LABEL: Record<DayState, string> = {
   OFF: "Tidak ada jadwal",
   FUTURE: "Belum tiba",
 };
+
+/** Day label for a program: a personal habit's done day is "Selesai", not "Sudah tadarus". */
+export const dayStateLabel = (state: DayState, kind?: ProgramKind) =>
+  kind === "HABIT" && state === "HADIR" ? "Selesai" : DAY_STATE_LABEL[state];
 
 export const WEEKDAYS = [
   { iso: 1, short: "Sen", long: "Senin" },
