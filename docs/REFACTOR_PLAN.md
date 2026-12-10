@@ -140,8 +140,8 @@ Domain (opsional) berbayar tahunan. Wajib pasang **budget alert** (mis. USD 5).
 | ✅ E10 | Neon: project `rough-salad-83643442`, branch `production`, **AWS Singapore**, PostgreSQL 18, database `neondb`; ditautkan dengan `neon init` + `neon deploy` (10 Desember 2026), skema + seed diterapkan dengan `migrate` |
 | ✅ E11 | Secret: `habit-db` (Neon direct + `connection_limit=5`, untuk service & Job — 1 secret DB demi kuota Secret Manager yang dibagi dengan EventLy), `habit-google-secret`; service account `habit-run` dengan `secretAccessor` (10 Desember 2026) |
 | ✅ E12 | Non-secret di `deploy/prod.env.yaml` (dibuat lokal, di luar Git): `AUTH_GOOGLE_ID`, `ADMIN_EMAILS`, `APP_TIMEZONE` |
-| E13 | `gcloud builds submit` → Artifact Registry; `gcloud run jobs create/execute habit-migrate` (membuat skema di Neon) |
-| E14 | `gcloud run deploy habit-assic --region asia-southeast1` (`--min-instances 0 --max-instances 2 --memory 512Mi`) |
+| ✅ E13 | `gcloud builds submit` → Artifact Registry; `gcloud run jobs create/execute habit-migrate` (membuat skema di Neon) |
+| ✅ E14 | `gcloud run deploy habit-assic --region asia-southeast1` (`--min-instances 0 --max-instances 2 --memory 512Mi`) |
 | E15 | Google OAuth: redirect URI `https://<url-cloud-run atau domain>/api/auth/callback/google` (D5) |
 | E16 | Domain (opsional): `gcloud beta run domain-mappings create` (gratis di Singapura) |
 
@@ -164,6 +164,9 @@ Domain (opsional) berbayar tahunan. Wajib pasang **budget alert** (mis. USD 5).
 | Key ring di DB | Setelah `--force-recreate` tetap 1 key (sesi tidak hilang) |
 | `dotnet test` | 59 lolos (+6 `ConnectionStringTests`: Neon/Supabase/Npgsql, GSS mati default) |
 | `prisma migrate diff` (schema ↔ migrasi) | Tidak ada perbedaan |
+| Cloud Run (10 Desember 2026) | Image `d5fca82` via Cloud Build (83 file, 1m28s); Job `habit-migrate` sukses ("up to date", seed, exit 0); service `habit-assic` di `https://habit-assic-667971944575.asia-southeast1.run.app`: health/ready 200, 401 + HSTS/X-Frame-Options/nosniff, login 302 dengan `redirect_uri` https, cookie `secure; samesite=lax; httponly`, SPA 200 |
+| Login Google di Cloud Run (10 Desember 2026) | OAuth client lama milik project yang tidak terjangkau akun gcloud; dibuat client web baru khusus Cloud Run (redirect URI `https://habit-assic-667971944575.asia-southeast1.run.app/api/auth/callback/google`), `habit-google-secret` v2 + `AUTH_GOOGLE_ID` baru, revisi `00002`. Login admin berhasil (D3b sebagian). `.env` lokal tetap memakai client lama (localhost) |
+| Salin data **uji coba** (10 Desember 2026, 09.22 WIB; Vercel masih aktif) | Sumber: Supabase production Tokyo (PostgreSQL 17.6). Backup penuh + dump data di luar repo. Neon: TRUNCATE + muat data dalam satu transaksi. users 12 · accounts 12 · programs 2 · activities 505 · logs 532 — jumlah & checksum isi identik; pemilik project mencocokkan data di Cloud Run: cocok. Saat cutover (E19) langkah ini diulang setelah Vercel berhenti menerima laporan |
 | Neon `production` (10 Desember 2026) | `migrate` lewat koneksi direct: 4 migrasi + seed, jalan ulang "up to date", `prisma migrate status` up to date. App lewat pooler: `/api/health/ready` 200, login 302 ke Google, SPA 200; key ring tertulis di Neon. `dotnet test` 62 lolos (+3 test pooler Neon) |
 
 ### Hasil verifikasi (15 Oktober 2026)
