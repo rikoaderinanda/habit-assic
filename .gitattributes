@@ -1,3 +1,7 @@
+# Text files are LF in the repo and in every working tree, regardless of core.autocrlf. Without this, a checkout on
+# Windows (autocrlf=true) rewrites files to CRLF and the pre-push Prettier check fails on unchanged code.
+* text=auto eol=lf
+
 # Shell scripts must keep LF line endings on every OS (a CRLF shebang breaks git hooks).
 .githooks/* text eol=lf
 *.sh text eol=lf
